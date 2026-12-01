@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,7 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { createMovement, removeMovement } from "@/features/payments/actions";
+import {
+  createMovement,
+  removeMovement,
+  updateMovement,
+} from "@/features/payments/actions";
 import {
   movementSchema,
   type MovementInput,
@@ -30,6 +34,8 @@ export function MovementList({
   projects: Project[];
 }) {
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -53,13 +59,17 @@ export function MovementList({
         : initialMovements.filter((movement) => movement.kind === filter),
     [initialMovements, filter],
   );
-
   function submit(input: MovementInput) {
     setError(null);
     startTransition(async () => {
       try {
-        await createMovement(input);
+        if (editingId) {
+          await updateMovement(editingId, input);
+        } else {
+          await createMovement(input);
+        }
         form.reset();
+        setEditingId(null);
         setOpen(false);
       } catch (caught) {
         setError(
@@ -69,6 +79,35 @@ export function MovementList({
         );
       }
     });
+  }
+
+  function startCreate() {
+    setEditingId(null);
+    setEditingProjectId(null);
+    form.reset({
+      projectId:
+        projects.find((project) => project.status !== "cancelled")?.id ?? "",
+      kind: "payment",
+      amount: "",
+      fxRate: "1",
+      occurredOn: new Date().toISOString().slice(0, 10),
+      note: "",
+    });
+    setOpen(true);
+  }
+
+  function startEdit(movement: Payment) {
+    setEditingId(movement.id);
+    setEditingProjectId(movement.projectId);
+    form.reset({
+      projectId: movement.projectId,
+      kind: movement.kind,
+      amount: movement.amount,
+      fxRate: movement.fxRate,
+      occurredOn: movement.occurredOn,
+      note: movement.note ?? "",
+    });
+    setOpen(true);
   }
 
   function remove(id: string) {
@@ -101,7 +140,7 @@ export function MovementList({
             <option value="discount">Rabais</option>
           </select>
         </label>
-        <Button onClick={() => setOpen(true)} className="sm:ml-auto">
+        <Button onClick={startCreate} className="sm:ml-auto">
           <Plus size={20} aria-hidden="true" />
           Ajouter un mouvement
         </Button>
@@ -126,7 +165,7 @@ export function MovementList({
             return (
               <article
                 key={movement.id}
-                className="grid min-h-20 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_160px_44px]"
+                className="grid min-h-20 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_160px_88px]"
               >
                 <div>
                   <p className="font-medium">
@@ -143,15 +182,26 @@ export function MovementList({
                     {movement.amount} {project?.currency ?? "USD"}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="flex size-11 items-center justify-center justify-self-end text-danger"
-                  onClick={() => remove(movement.id)}
-                  disabled={isPending}
-                  aria-label={`Supprimer ${kindLabels[movement.kind].toLowerCase()}`}
-                >
-                  <Trash2 size={20} aria-hidden="true" />
-                </button>
+                <div className="flex justify-self-end">
+                  <button
+                    type="button"
+                    className="flex size-11 items-center justify-center"
+                    onClick={() => startEdit(movement)}
+                    disabled={isPending}
+                    aria-label={`Modifier ${kindLabels[movement.kind].toLowerCase()}`}
+                  >
+                    <Pencil size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="flex size-11 items-center justify-center text-danger"
+                    onClick={() => remove(movement.id)}
+                    disabled={isPending}
+                    aria-label={`Supprimer ${kindLabels[movement.kind].toLowerCase()}`}
+                  >
+                    <Trash2 size={20} aria-hidden="true" />
+                  </button>
+                </div>
               </article>
             );
           })}
@@ -160,7 +210,11 @@ export function MovementList({
 
       {error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}
 
-      <Sheet open={open} onOpenChange={setOpen} title="Ajouter un mouvement">
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title={editingId ? "Modifier le mouvement" : "Ajouter un mouvement"}
+      >
         <form
           className="mt-4 grid gap-4"
           onSubmit={form.handleSubmit(submit)}
@@ -173,7 +227,11 @@ export function MovementList({
               {...form.register("projectId")}
             >
               {projects
-                .filter((project) => project.status !== "cancelled")
+                .filter(
+                  (project) =>
+                    project.status !== "cancelled" ||
+                    project.id === editingProjectId,
+                )
                 .map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
@@ -225,7 +283,11 @@ export function MovementList({
               Annuler
             </Button>
             <Button type="submit" disabled={isPending} className="flex-1">
-              {isPending ? "Enregistrement…" : "Enregistrer"}
+              {isPending
+                ? "Enregistrement…"
+                : editingId
+                  ? "Enregistrer les modifications"
+                  : "Enregistrer"}
             </Button>
           </div>
         </form>

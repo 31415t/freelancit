@@ -7,6 +7,7 @@ import {
   BriefcaseBusiness,
   CalendarCheck,
   LayoutGrid,
+  ChartNoAxesCombined,
   Menu,
   Settings,
   Users,
@@ -17,7 +18,8 @@ import { useState, type ReactNode } from "react";
 import { Sheet } from "@/components/ui/sheet";
 
 const navigation = [
-  { href: "/", label: "Aujourd'hui", icon: CalendarCheck },
+  { href: "/", label: "Tableau de bord", icon: ChartNoAxesCombined },
+  { href: "/aujourdhui", label: "Aujourd'hui", icon: CalendarCheck },
   { href: "/projets", label: "Projets", icon: BriefcaseBusiness },
   { href: "/clients", label: "Clients", icon: Users },
   { href: "/modeles", label: "Modèles", icon: LayoutGrid },
@@ -27,7 +29,7 @@ const navigation = [
 ];
 
 const mobileNavigation = navigation.filter((item) =>
-  ["/", "/projets", "/finances", "/stats"].includes(item.href),
+  ["/", "/aujourdhui", "/projets", "/finances"].includes(item.href),
 );
 
 export function AppShell({ children }: { children: ReactNode }) {

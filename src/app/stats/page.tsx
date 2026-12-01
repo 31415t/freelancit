@@ -1,5 +1,7 @@
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { StatisticsReportView } from "@/features/statistics/components/statistics-report";
+import { getStatisticsReport } from "@/features/statistics/queries";
 
-export default function StatsPage() {
-  return <PlaceholderPage title="Statistiques" />;
+export default async function StatsPage() {
+  const report = await getStatisticsReport();
+  return <StatisticsReportView report={report} />;
 }

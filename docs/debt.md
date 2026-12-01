@@ -26,7 +26,7 @@
 
 - **Quoi** : l'annulation directe depuis la page projet ne demande pas encore l'acompte conservé ou le remboursement.
 - **Pourquoi** : les mouvements financiers spécifiques sont prévus à l'étape 8.
-- **Quand** : étape 8, avant l'ouverture définitive du workflow d'annulation.
+- **État** : résolu à l'étape 8 ; l'annulation demande les montants conservé/remboursé et valide leur cohérence avec l'encaissement.
 
 ## 2026-12-01 - Étape 7 initialisée
 
@@ -34,8 +34,12 @@
 - **Pourquoi** : le MVP demande seulement une case cochée et une date rattrapable.
 - **Quand** : améliorer avec l'édition de notes si elle devient un besoin récurrent.
 
-## 2026-12-01 - Étape 8 initialisée
+## 2026-12-01 - Étape 8 complétée
 
-- **Quoi** : l'interface ne permet pas encore la modification d'un mouvement existant.
-- **Pourquoi** : la suppression est disponible immédiatement; l'édition complète est différée pour éviter un flux à deux étapes complexe.
-- **Quand** : avec le retour final des formulaires financiers en mode édition.
+- **Tableau de bord** : indicateurs mensuels, échéances proches/en retard, soldes à recevoir et dus au client par devise, échéances récurrentes en attente.
+- **Mouvements financiers** : édition disponible depuis la liste, avec recalcul des montants en devise de base.
+- **Annulation** : acompte conservé et remboursement validés ensemble; l'opération du dépôt mock est atomique et le taux de change du remboursement est saisi.
+
+## 2026-12-01 - Étape 9 complétée
+
+- **État** : le taux du montant conservé est désormais saisi à l'annulation et figé dans `retained_fx_rate`; les statistiques n'ont plus à l'estimer.

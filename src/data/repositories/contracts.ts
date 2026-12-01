@@ -9,6 +9,7 @@ import type {
   ProjectStatus,
   RecurringOccurrence,
   RecurringRule,
+  StatusHistory,
   UUID,
   WorkLog,
 } from "./types";
@@ -49,7 +50,13 @@ export interface ProjectsRepository {
     status: ProjectStatus,
     changedOn: string,
   ): Promise<Project>;
-  setRetainedAmount(id: UUID, retainedAmount: string): Promise<Project>;
+  cancel(
+    id: UUID,
+    retainedAmount: string,
+    retainedFxRate: string,
+    changedOn: string,
+    refund: { amount: string; fxRate: string } | null,
+  ): Promise<Project>;
 }
 
 export interface WorkLogsRepository {
@@ -57,6 +64,10 @@ export interface WorkLogsRepository {
   upsert(input: Omit<WorkLog, "id" | "userId">): Promise<WorkLog>;
   validateDay(projectId: UUID, workDate: string): Promise<WorkLog>;
   remove(projectId: UUID, workDate: string): Promise<void>;
+}
+
+export interface StatusHistoryRepository {
+  listByProject(projectId: UUID): Promise<StatusHistory[]>;
 }
 
 export interface PaymentsRepository {
@@ -95,6 +106,7 @@ export interface Repositories {
   templates: TemplatesRepository;
   projects: ProjectsRepository;
   workLogs: WorkLogsRepository;
+  statusHistory: StatusHistoryRepository;
   payments: PaymentsRepository;
   expenses: ExpensesRepository;
   recurring: RecurringRepository;

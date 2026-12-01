@@ -1,16 +1,7 @@
-import { connection } from "next/server";
-
-import { db } from "@/data";
-import { TodayList } from "@/features/today/components/today-list";
+import { DashboardOverview } from "@/features/dashboard/components/dashboard-overview";
+import { getDashboardMetrics } from "@/features/dashboard/queries";
 
 export default async function Home() {
-  await connection();
-  const projects = await db.projects.list("active");
-  const workLogs = (
-    await Promise.all(
-      projects.map((project) => db.workLogs.listByProject(project.id)),
-    )
-  ).flat();
-
-  return <TodayList projects={projects} workLogs={workLogs} />;
+  const metrics = await getDashboardMetrics();
+  return <DashboardOverview metrics={metrics} />;
 }

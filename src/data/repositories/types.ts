@@ -68,6 +68,7 @@ export interface Project {
   totalPrice: string | null;
   currency: string;
   retainedAmount: string;
+  retainedFxRate: string;
   deliverables: Deliverable[];
   archivedAt: ISODate | null;
 }

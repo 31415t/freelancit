@@ -55,22 +55,23 @@ Contraintes : `person` ⇒ `last_name` non nul ; `company` ⇒ `company_name` no
 
 ### 4.5 `projects`
 
-| Colonne                  | Type / règle                                                                |
-| ------------------------ | --------------------------------------------------------------------------- |
-| `id`, `user_id`          |                                                                             |
-| `client_id`              | FK `clients`                                                                |
-| `category_id`            | FK `categories`                                                             |
-| `template_id`            | FK nullable (simple origine, aucune dépendance)                             |
-| `name`                   | text                                                                        |
-| `status`                 | enum `active` \| `paused` \| `completed` \| `cancelled`                     |
-| `billing_mode`           | enum `fixed` (défaut) \| `recurring` (ex. maintenance de site)              |
-| `start_date`, `due_date` | `due_date >= start_date` ; `due_date` nul autorisé en `recurring`           |
-| `completed_at`           | date ; non nul **si et seulement si** `status = completed`                  |
-| `total_price`            | numeric ≥ 0 ; obligatoire en `fixed`, nul en `recurring`                    |
-| `currency`               | char(3)                                                                     |
-| `retained_amount`        | numeric ≥ 0, défaut 0 ; utilisé seulement si `cancelled` (acompte conservé) |
-| `deliverables`           | jsonb `[{label, done}]` (copié depuis le modèle, modifiable)                |
-| `archived_at`            |                                                                             |
+| Colonne                  | Type / règle                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `id`, `user_id`          |                                                                                     |
+| `client_id`              | FK `clients`                                                                        |
+| `category_id`            | FK `categories`                                                                     |
+| `template_id`            | FK nullable (simple origine, aucune dépendance)                                     |
+| `name`                   | text                                                                                |
+| `status`                 | enum `active` \| `paused` \| `completed` \| `cancelled`                             |
+| `billing_mode`           | enum `fixed` (défaut) \| `recurring` (ex. maintenance de site)                      |
+| `start_date`, `due_date` | `due_date >= start_date` ; `due_date` nul autorisé en `recurring`                   |
+| `completed_at`           | date ; non nul **si et seulement si** `status = completed`                          |
+| `total_price`            | numeric ≥ 0 ; obligatoire en `fixed`, nul en `recurring`                            |
+| `currency`               | char(3)                                                                             |
+| `retained_amount`        | numeric ≥ 0, défaut 0 ; utilisé seulement si `cancelled` (acompte conservé)         |
+| `retained_fx_rate`       | numeric(18,8), défaut 1 ; taux figé vers la devise de base pour le montant conservé |
+| `deliverables`           | jsonb `[{label, done}]` (copié depuis le modèle, modifiable)                        |
+| `archived_at`            |                                                                                     |
 
 ### 4.6 `work_logs` — journées travaillées
 
@@ -154,7 +155,7 @@ Projet `recurring` : chaque paiement confirmé est gagné **immédiatement** à 
 
 Inspiration GitHub : sobre, dense, orientée listes et badges de statut.
 
-- **Barre latérale** : Aujourd'hui · Projets · Clients · Modèles · Finances (paiements, dépenses, récurrences) · Stats · Paramètres.
+- **Barre latérale** : Tableau de bord · Aujourd'hui · Projets · Clients · Modèles · Finances (paiements, dépenses, récurrences) · Stats · Paramètres.
 - **Liste des projets** façon _Issues_ : onglets par statut avec compteurs, filtres (client, catégorie, échéance), recherche.
 - **Page projet** façon _dépôt_ : en-tête (nom, client, badge de statut, échéance) + onglets Aperçu (finances, livrables) · Paiements · Dépenses · Activité (frise chronologique : journées travaillées et changements de statut).
 - Langue : français ; format monétaire selon la devise ; dates selon le fuseau du profil.

@@ -62,6 +62,7 @@ describe("repositories mock", () => {
         totalPrice: "100.00",
         currency: "USD",
         retainedAmount: "0.00",
+        retainedFxRate: "1",
         deliverables: [],
       }),
     ).rejects.toThrow("échéance");
@@ -144,6 +145,7 @@ describe("repositories mock", () => {
       totalPrice: "500.00",
       currency: "USD",
       retainedAmount: "0.00",
+      retainedFxRate: "1",
       deliverables: [{ label: "Livraison", done: false }],
     });
 
@@ -201,14 +203,67 @@ describe("repositories mock", () => {
     ).toBeUndefined();
   });
 
+  it("refuse de déplacer un mouvement vers un projet personnel", async () => {
+    const db = createMockRepositories();
+
+    await expect(
+      db.payments.update("payment-1", {
+        projectId: "project-personal",
+        kind: "payment",
+        amount: "300.00",
+        fxRate: "1",
+        occurredOn: "2026-11-20",
+        note: null,
+      }),
+    ).rejects.toThrow("projet personnel");
+  });
+
   it("conserve un acompte à l'annulation", async () => {
     const db = createMockRepositories();
-    await db.projects.setStatus("project-active", "cancelled", "2026-12-01");
-    const project = await db.projects.setRetainedAmount(
+    const project = await db.projects.cancel(
       "project-active",
       "200.00",
+      "1.25",
+      "2026-12-01",
+      null,
     );
     expect(project.status).toBe("cancelled");
     expect(project.retainedAmount).toBe("200.00");
+    expect(project.retainedFxRate).toBe("1.25");
+  });
+
+  it("crée le remboursement et annule le projet comme une seule opération", async () => {
+    const db = createMockRepositories();
+    const project = await db.projects.cancel(
+      "project-active",
+      "200.00",
+      "1.5",
+      "2026-12-01",
+      { amount: "100.00", fxRate: "1.5" },
+    );
+    const refund = (await db.payments.list()).find(
+      (payment) =>
+        payment.kind === "refund" && payment.projectId === project.id,
+    );
+
+    expect(project.status).toBe("cancelled");
+    expect(project.retainedAmount).toBe("200.00");
+    expect(refund).toMatchObject({ amount: "100.00", amountBase: "150.00" });
+  });
+
+  it("ne modifie rien si la répartition à l'annulation dépasse l'encaissement", async () => {
+    const db = createMockRepositories();
+
+    await expect(
+      db.projects.cancel("project-active", "250.00", "1", "2026-12-01", {
+        amount: "100.00",
+        fxRate: "1",
+      }),
+    ).rejects.toThrow("encaissement net");
+
+    expect((await db.projects.get("project-active"))?.status).toBe("active");
+    expect(
+      (await db.payments.list()).filter((payment) => payment.kind === "refund"),
+    ).toHaveLength(1);
   });
 });

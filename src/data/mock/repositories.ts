@@ -20,6 +20,7 @@ import type {
   PaymentsRepository,
   ProjectsRepository,
   RecurringRepository,
+  StatusHistoryRepository,
   TemplatesRepository,
   WorkLogsRepository,
 } from "../repositories/contracts";
@@ -40,7 +41,14 @@ let state: MockState = loadState();
 
 function loadState(): MockState {
   if (existsSync(stateFile)) {
-    return JSON.parse(readFileSync(stateFile, "utf8")) as MockState;
+    const savedState = JSON.parse(readFileSync(stateFile, "utf8")) as MockState;
+    return {
+      ...savedState,
+      projects: savedState.projects.map((project) => ({
+        ...project,
+        retainedFxRate: project.retainedFxRate ?? "1",
+      })),
+    };
   }
   return createFixtures();
 }
@@ -272,13 +280,63 @@ export function createMockRepositories(): Repositories {
       persist();
       return { ...project };
     },
-    async setRetainedAmount(id, retainedAmount) {
+    async cancel(id, retainedAmount, retainedFxRate, changedOn, refund) {
       await simulateLatency();
-      if (new Big(retainedAmount).lt(0)) {
-        throw new Error("Le montant retenu ne peut pas être négatif");
-      }
       const project = findProject(id);
+      if (project.status !== "active" && project.status !== "paused") {
+        throw new Error("Seul un projet actif ou en pause peut être annulé");
+      }
+      if (new Big(retainedAmount).lt(0) || new Big(retainedFxRate).lte(0)) {
+        throw new Error("Le montant retenu et son taux doivent être valides");
+      }
+      const client = findClient(project.clientId);
+      if (client.isSelf) {
+        throw new Error("Un projet personnel ne peut pas être annulé");
+      }
+      const netCollected = state.payments
+        .filter((payment) => payment.projectId === id)
+        .reduce((total, payment) => {
+          if (payment.kind === "discount") return total;
+          return payment.kind === "refund"
+            ? total.minus(new Big(payment.amount))
+            : total.plus(new Big(payment.amount));
+        }, new Big(0));
+      const refundAmount = refund ? new Big(refund.amount) : new Big(0);
+      if (
+        (refund && (refundAmount.lte(0) || new Big(refund.fxRate).lte(0))) ||
+        new Big(retainedAmount).plus(refundAmount).gt(netCollected)
+      ) {
+        throw new Error(
+          "Le montant conservé et le remboursement ne peuvent dépasser l'encaissement net",
+        );
+      }
+
+      const previousStatus = project.status;
+      project.status = "cancelled";
+      project.completedAt = null;
       project.retainedAmount = retainedAmount;
+      project.retainedFxRate = retainedFxRate;
+      state.statusHistory.push({
+        id: newId("status"),
+        userId: state.profile.id,
+        projectId: id,
+        fromStatus: previousStatus,
+        toStatus: "cancelled",
+        changedOn,
+      });
+      if (refund) {
+        state.payments.push({
+          id: newId("payment"),
+          userId: state.profile.id,
+          projectId: id,
+          kind: "refund",
+          amount: refund.amount,
+          fxRate: refund.fxRate,
+          amountBase: amountBase(refund.amount, refund.fxRate),
+          occurredOn: changedOn,
+          note: "Remboursement à l'annulation",
+        });
+      }
       persist();
       return { ...project };
     },
@@ -323,6 +381,13 @@ export function createMockRepositories(): Repositories {
     },
   };
 
+  const statusHistory: StatusHistoryRepository = {
+    async listByProject(projectId) {
+      await simulateLatency();
+      return state.statusHistory.filter((item) => item.projectId === projectId);
+    },
+  };
+
   const payments: PaymentsRepository = {
     async list() {
       await simulateLatency();
@@ -339,8 +404,8 @@ export function createMockRepositories(): Repositories {
       if (client.isSelf) {
         throw new Error("Un projet personnel ne peut pas recevoir de paiement");
       }
-      if (new Big(input.amount).lte(0)) {
-        throw new Error("Le montant doit être supérieur à zéro");
+      if (new Big(input.amount).lte(0) || new Big(input.fxRate).lte(0)) {
+        throw new Error("Le montant et le taux doivent être supérieurs à zéro");
       }
 
       const created: Payment = {
@@ -357,8 +422,12 @@ export function createMockRepositories(): Repositories {
       await simulateLatency();
       const payment = state.payments.find((item) => item.id === id);
       if (!payment) throw new Error("Mouvement introuvable");
-      if (new Big(input.amount).lte(0)) {
-        throw new Error("Le montant doit être supérieur à zéro");
+      if (new Big(input.amount).lte(0) || new Big(input.fxRate).lte(0)) {
+        throw new Error("Le montant et le taux doivent être supérieurs à zéro");
+      }
+      const project = findProject(input.projectId);
+      if (findClient(project.clientId).isSelf) {
+        throw new Error("Un projet personnel ne peut pas recevoir de paiement");
       }
       Object.assign(payment, input, {
         amountBase: amountBase(input.amount, input.fxRate),
@@ -489,6 +558,7 @@ export function createMockRepositories(): Repositories {
     templates,
     projects,
     workLogs,
+    statusHistory,
     payments,
     expenses,
     recurring,

@@ -16,11 +16,44 @@ export async function createMovement(input: MovementInput) {
     note: parsed.note || null,
   });
   revalidatePath("/finances");
+  revalidatePath("/");
+  revalidatePath(`/projets/${parsed.projectId}`);
+  return movement;
+}
+
+export async function updateMovement(id: string, input: MovementInput) {
+  const parsed = movementSchema.parse(input);
+  const existing = (await db.payments.list()).find(
+    (movement) => movement.id === id,
+  );
+  if (!existing) {
+    throw new Error("Mouvement introuvable");
+  }
+
+  const movement = await db.payments.update(id, {
+    projectId: parsed.projectId,
+    kind: parsed.kind,
+    amount: parsed.amount.replace(",", "."),
+    fxRate: parsed.fxRate.replace(",", "."),
+    occurredOn: parsed.occurredOn,
+    note: parsed.note || null,
+  });
+  revalidatePath("/finances");
+  revalidatePath("/");
+  revalidatePath(`/projets/${existing.projectId}`);
   revalidatePath(`/projets/${parsed.projectId}`);
   return movement;
 }
 
 export async function removeMovement(id: string) {
+  const existing = (await db.payments.list()).find(
+    (movement) => movement.id === id,
+  );
+  if (!existing) {
+    throw new Error("Mouvement introuvable");
+  }
   await db.payments.remove(id);
   revalidatePath("/finances");
+  revalidatePath("/");
+  revalidatePath(`/projets/${existing.projectId}`);
 }

@@ -45,7 +45,11 @@ export function ProjectDetail({
   const [isPending, startTransition] = useTransition();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [retainedAmount, setRetainedAmount] = useState(project.retainedAmount);
+  const [retainedFxRate, setRetainedFxRate] = useState(project.retainedFxRate);
   const [refundAmount, setRefundAmount] = useState("");
+  const [refundFxRate, setRefundFxRate] = useState(
+    payments.at(-1)?.fxRate ?? "1",
+  );
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   function changeStatus(status: ProjectStatus) {
@@ -66,7 +70,9 @@ export function ProjectDetail({
         await cancelProject(
           project.id,
           retainedAmount,
+          retainedFxRate,
           refundAmount,
+          refundFxRate,
           new Date().toISOString().slice(0, 10),
         );
         setCancelOpen(false);
@@ -256,12 +262,28 @@ export function ProjectDetail({
             />
           </label>
           <label className="grid gap-1 text-sm font-medium">
+            Taux de l&apos;acompte conservé vers la devise de base
+            <Input
+              inputMode="decimal"
+              value={retainedFxRate}
+              onChange={(event) => setRetainedFxRate(event.target.value)}
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
             Remboursement
             <Input
               inputMode="decimal"
               value={refundAmount}
               onChange={(event) => setRefundAmount(event.target.value)}
               placeholder="0.00"
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Taux vers devise de base
+            <Input
+              inputMode="decimal"
+              value={refundFxRate}
+              onChange={(event) => setRefundFxRate(event.target.value)}
             />
           </label>
           {cancelError ? (

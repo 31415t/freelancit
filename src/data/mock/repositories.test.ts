@@ -182,6 +182,70 @@ describe("repositories mock", () => {
     ).toHaveLength(0);
   });
 
+  it("enregistre ensemble l'avancement et les projets terminés", async () => {
+    const db = createMockRepositories();
+    const result = await db.dailyTracking.validate({
+      workDate: "2026-12-01",
+      workedProjectIds: ["project-active", "project-recurring"],
+      completedProjectIds: ["project-active"],
+    });
+
+    expect(result).toEqual({ workedCount: 2, completedCount: 1 });
+    expect(await db.projects.get("project-active")).toMatchObject({
+      status: "completed",
+      completedAt: "2026-12-01",
+    });
+    expect(
+      (await db.workLogs.listByProject("project-active")).some(
+        (log) => log.workDate === "2026-12-01",
+      ),
+    ).toBe(true);
+    expect(
+      (await db.statusHistory.listByProject("project-active")).at(-1),
+    ).toMatchObject({ toStatus: "completed", changedOn: "2026-12-01" });
+  });
+
+  it("retire les journées décochées seulement à la validation", async () => {
+    const db = createMockRepositories();
+    await db.workLogs.upsert({
+      projectId: "project-active",
+      workDate: "2026-12-01",
+      note: null,
+    });
+
+    const result = await db.dailyTracking.validate({
+      workDate: "2026-12-01",
+      workedProjectIds: [],
+      completedProjectIds: [],
+    });
+
+    expect(result).toEqual({ workedCount: 0, completedCount: 0 });
+    expect(
+      (await db.workLogs.listByProject("project-active")).some(
+        (log) => log.workDate === "2026-12-01",
+      ),
+    ).toBe(false);
+  });
+
+  it("ne fait aucun changement si la sélection contient un projet non actif", async () => {
+    const db = createMockRepositories();
+
+    await expect(
+      db.dailyTracking.validate({
+        workDate: "2026-12-01",
+        workedProjectIds: ["project-active", "missing-project"],
+        completedProjectIds: ["project-active"],
+      }),
+    ).rejects.toThrow("n'est plus actif");
+
+    expect((await db.projects.get("project-active"))?.status).toBe("active");
+    expect(
+      (await db.workLogs.listByProject("project-active")).some(
+        (log) => log.workDate === "2026-12-01",
+      ),
+    ).toBe(false);
+  });
+
   it("modifie et supprime un mouvement financier", async () => {
     const db = createMockRepositories();
     const updated = await db.payments.update("payment-1", {

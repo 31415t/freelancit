@@ -16,6 +16,7 @@ import type {
   AuthRepository,
   CategoriesRepository,
   ClientsRepository,
+  DailyTrackingRepository,
   ExpensesRepository,
   PaymentsRepository,
   ProjectsRepository,
@@ -388,6 +389,78 @@ export function createMockRepositories(): Repositories {
     },
   };
 
+  const dailyTracking: DailyTrackingRepository = {
+    async validate({ workDate, workedProjectIds, completedProjectIds }) {
+      await simulateLatency();
+      const activeProjects = state.projects.filter(
+        (project) => project.archivedAt === null && project.status === "active",
+      );
+      const activeIds = new Set(activeProjects.map((project) => project.id));
+      const workedIds = new Set(workedProjectIds);
+      const completedIds = new Set(completedProjectIds);
+
+      if (
+        workedIds.size !== workedProjectIds.length ||
+        completedIds.size !== completedProjectIds.length
+      ) {
+        throw new Error("Un projet ne peut apparaître qu'une seule fois");
+      }
+      if (
+        [...workedIds, ...completedIds].some((id) => !activeIds.has(id)) ||
+        [...completedIds].some((id) => !workedIds.has(id))
+      ) {
+        throw new Error("La sélection contient un projet qui n'est plus actif");
+      }
+      for (const projectId of completedIds) {
+        validateStatusTransition({
+          from: findProject(projectId).status,
+          to: "completed",
+        });
+      }
+
+      for (const projectId of completedIds) {
+        const project = findProject(projectId);
+        project.status = "completed";
+        project.completedAt = workDate;
+        state.statusHistory.push({
+          id: newId("status"),
+          userId: state.profile.id,
+          projectId,
+          fromStatus: "active",
+          toStatus: "completed",
+          changedOn: workDate,
+        });
+      }
+
+      state.workLogs = state.workLogs.filter(
+        (log) =>
+          log.workDate !== workDate ||
+          !activeIds.has(log.projectId) ||
+          workedIds.has(log.projectId),
+      );
+      for (const projectId of workedIds) {
+        const existing = state.workLogs.find(
+          (log) => log.projectId === projectId && log.workDate === workDate,
+        );
+        if (!existing) {
+          state.workLogs.push({
+            id: newId("work"),
+            userId: state.profile.id,
+            projectId,
+            workDate,
+            note: null,
+          });
+        }
+      }
+
+      persist();
+      return {
+        workedCount: workedIds.size,
+        completedCount: completedIds.size,
+      };
+    },
+  };
+
   const payments: PaymentsRepository = {
     async list() {
       await simulateLatency();
@@ -559,6 +632,7 @@ export function createMockRepositories(): Repositories {
     projects,
     workLogs,
     statusHistory,
+    dailyTracking,
     payments,
     expenses,
     recurring,

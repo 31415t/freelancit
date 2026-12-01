@@ -143,7 +143,7 @@ Projet `recurring` : chaque paiement confirmé est gagné **immédiatement** à 
 1. **Auth** (email) + création du profil, de la catégorie par défaut et du client `is_self`.
 2. **CRUD** clients, catégories, modèles de projet.
 3. **Création d'un projet-client** : depuis un modèle (préremplit nom, catégorie, `due_date = start_date + delivery_days`, prix = prix minimum, livrables) ou vierge ; devise au choix.
-4. **Suivi quotidien (écran « Aujourd'hui »)** : liste des projets `active` ; case « travaillé aujourd'hui » (crée un `work_log`) ; menu de statut par ligne (terminé / pause / annulé) ; bouton « Valider la journée » ; date modifiable pour rattraper un oubli. Objectif : moins de 30 secondes.
+4. **Suivi quotidien (écran « Aujourd'hui »)** : liste des projets `active`, ordonnés par échéance (dates les plus proches d'abord, sans échéance ensuite) ; deux actions provisoires par projet (« Avancement » et « Marquer comme terminé »), cette dernière enregistrant aussi le travail du jour ; date initialisée à aujourd'hui dans le fuseau du profil et modifiable pour rattraper un oubli ; « Valider la journée » applique ensemble les sélections et affiche un mini-rapport des actions non nulles. La pause et l'annulation restent gérées depuis les autres écrans. Objectif : moins de 30 secondes.
 5. **Paiements** : versement, remboursement, rabais sur un projet.
 6. **Dépenses** : ponctuelles, récurrentes, liées à un projet ou à toute l'activité.
 7. **Récurrences** : règles de dépenses et de revenus, boîte de réception des échéances à confirmer ou ignorer (badge de notification dans l'app).
@@ -156,7 +156,7 @@ Projet `recurring` : chaque paiement confirmé est gagné **immédiatement** à 
 Inspiration GitHub : sobre, dense, orientée listes et badges de statut.
 
 - **Barre latérale** : Tableau de bord · Aujourd'hui · Projets · Clients · Modèles · Finances (paiements, dépenses, récurrences) · Stats · Paramètres.
-- **Liste des projets** façon _Issues_ : onglets par statut avec compteurs, filtres (client, catégorie, échéance), recherche.
+- **Liste des projets** façon _Issues_ : filtres multi-sélection par statut avec effectifs dépendant de la recherche, du client et de la catégorie, pagination de cinq projets, compteur de résultats et réinitialisation des filtres.
 - **Page projet** façon _dépôt_ : en-tête (nom, client, badge de statut, échéance) + onglets Aperçu (finances, livrables) · Paiements · Dépenses · Activité (frise chronologique : journées travaillées et changements de statut).
 - Langue : français ; format monétaire selon la devise ; dates selon le fuseau du profil.
 

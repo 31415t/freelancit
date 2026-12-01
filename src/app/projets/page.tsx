@@ -10,19 +10,22 @@ export default async function ProjectsPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    statut?: string;
+    statut?: string | string[];
     client?: string;
     categorie?: string;
   }>;
 }) {
   const params = await searchParams;
-  const validStatus = ["active", "paused", "completed", "cancelled"].includes(
-    params.statut ?? "",
-  )
-    ? (params.statut as "active" | "paused" | "completed" | "cancelled")
-    : undefined;
+  const statuses = Array.isArray(params.statut)
+    ? params.statut
+    : params.statut
+      ? [params.statut]
+      : [];
+  const validStatuses = statuses.filter((status) =>
+    ["active", "paused", "completed", "cancelled"].includes(status),
+  ) as ("active" | "paused" | "completed" | "cancelled")[];
   const [projects, clients, categories, templates] = await Promise.all([
-    listProjects(validStatus),
+    listProjects(),
     listProjectClients(),
     listProjectCategories(),
     listProjectTemplates(),
@@ -37,7 +40,7 @@ export default async function ProjectsPage({
           clients={clients}
           categories={categories}
           templates={templates}
-          initialStatus={params.statut ?? "all"}
+          initialStatuses={validStatuses}
           initialClient={params.client ?? ""}
           initialCategory={params.categorie ?? ""}
         />

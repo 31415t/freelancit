@@ -18,12 +18,164 @@ test("affiche la liste et le détail des projets", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("filtre les projets par plusieurs statuts sans réduire leurs effectifs", async ({
+  page,
+}) => {
+  await page.goto("/projets");
+  const filters = page.getByRole("group", { name: "Filtrer par statut" });
+  const paused = filters.getByRole("button", { name: /^En pause/ });
+  const pausedCount = await paused.locator("span").nth(1).textContent();
+
+  await filters.getByRole("button", { name: /^Actifs/ }).click();
+  await expect(paused).toContainText(pausedCount ?? "");
+  await expect(paused).toHaveAttribute("aria-pressed", "false");
+
+  await paused.click();
+  await expect(paused).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    filters.getByRole("button", { name: /^Actifs/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/statut=active&statut=paused/);
+  await expect(
+    page.getByRole("link", { name: "Montage lancement" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Identité visuelle" }),
+  ).toHaveCount(0);
+});
+
+test("recalcule les effectifs, réinitialise les filtres et pagine par cinq", async ({
+  page,
+}) => {
+  await page.goto("/projets?client=client-atlas");
+  const filters = page.getByRole("group", { name: "Filtrer par statut" });
+  const allStatuses = filters.getByRole("button", { name: /^Tous/ });
+  const clientFilter = page.getByRole("combobox", {
+    name: "Filtrer par client",
+  });
+  const categoryFilter = page.getByRole("combobox", {
+    name: "Filtrer par catégorie",
+  });
+
+  await expect(clientFilter).toHaveValue("client-atlas");
+  await expect(allStatuses).toContainText("5");
+  await page.goto("/projets?client=client-atlas&categorie=cat-web");
+  await expect(categoryFilter).toHaveValue("cat-web");
+  await expect(allStatuses).toContainText("3");
+  await page
+    .getByRole("searchbox", { name: "Rechercher un projet" })
+    .fill("Maintenance");
+  await expect(allStatuses).toContainText("1");
+  await expect(filters.getByRole("button", { name: /^Actifs/ })).toContainText(
+    "1",
+  );
+
+  await filters.getByRole("button", { name: /^Terminés/ }).click();
+  await expect(filters.getByRole("button", { name: /^Actifs/ })).toContainText(
+    "1",
+  );
+  await expect(page.getByRole("status")).toHaveText("Affichage de 0 projet");
+
+  await page.getByRole("button", { name: "Réinitialiser les filtres" }).click();
+  await expect(
+    page.getByRole("searchbox", { name: "Rechercher un projet" }),
+  ).toHaveValue("");
+  await expect(clientFilter).toHaveValue("");
+  await expect(categoryFilter).toHaveValue("");
+  await expect(allStatuses).toContainText("6");
+  await expect(page.getByRole("status")).toHaveText(
+    "Affichage de 1-5 sur 6 projets",
+  );
+
+  await page
+    .getByRole("navigation", { name: "Pagination des projets" })
+    .getByRole("button", { name: "Suivant" })
+    .click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Affichage de 6-6 sur 6 projets",
+  );
+  await expect(
+    page.getByRole("link", { name: "Portfolio personnel" }),
+  ).toBeVisible();
+});
+
 test("affiche le suivi quotidien", async ({ page }) => {
   await page.goto("/aujourdhui");
   await expect(
     page.getByRole("heading", { name: "Aujourd'hui" }),
   ).toBeVisible();
   await expect(page.getByText("Refonte du site Atlas")).toBeVisible();
+  await expect(
+    page.getByText(/Échéance : 2026-12-10 · Dans \d+ jours/),
+  ).toBeVisible();
+  await expect(page.getByText("Sans échéance").first()).toBeVisible();
+});
+
+test("garde les choix en brouillon puis valide et résume la journée", async ({
+  page,
+}) => {
+  await page.goto("/aujourdhui");
+  const projectRow = page.locator("article").filter({
+    has: page.getByRole("link", {
+      name: "Refonte du site Atlas",
+      exact: true,
+    }),
+  });
+  const advancement = projectRow.getByRole("button", { name: "Avancement" });
+  const completion = projectRow.getByRole("button", {
+    name: "Marquer comme terminé",
+  });
+  const initialWorked =
+    (await advancement.getAttribute("aria-pressed")) === "true";
+
+  if (initialWorked) {
+    await advancement.click();
+    await page.getByRole("button", { name: "Valider la journée" }).click();
+    await page.getByRole("button", { name: "Retour à Aujourd'hui" }).click();
+  }
+
+  await expect(advancement).toHaveAttribute("aria-pressed", "false");
+  await completion.click();
+  await expect(advancement).toHaveAttribute("aria-pressed", "true");
+  await expect(completion).toHaveAttribute("aria-pressed", "true");
+  await completion.click();
+  await expect(completion).toHaveAttribute("aria-pressed", "false");
+  await expect(advancement).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload();
+  const reloadedRow = page.locator("article").filter({
+    has: page.getByRole("link", {
+      name: "Refonte du site Atlas",
+      exact: true,
+    }),
+  });
+  await expect(
+    reloadedRow.getByRole("button", { name: "Avancement" }),
+  ).toHaveAttribute("aria-pressed", "false");
+
+  await reloadedRow.getByRole("button", { name: "Avancement" }).click();
+  await page.getByRole("button", { name: "Valider la journée" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Journée validée" }),
+  ).toBeVisible();
+  await expect(page.getByText("Travail effectué sur 1 projet.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Retour à Aujourd'hui" }).click();
+  const updatedRow = page.locator("article").filter({
+    has: page.getByRole("link", {
+      name: "Refonte du site Atlas",
+      exact: true,
+    }),
+  });
+  await expect(
+    updatedRow.getByRole("button", { name: "Avancement" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await updatedRow.getByRole("button", { name: "Avancement" }).click();
+  await page.getByRole("button", { name: "Valider la journée" }).click();
+  await expect(
+    page.getByText(/Travail effectué|projet marqué comme terminé/),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Retour à Aujourd'hui" }).click();
 });
 
 test("affiche les mouvements financiers", async ({ page }) => {

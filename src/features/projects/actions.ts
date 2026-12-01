@@ -9,6 +9,19 @@ import type { ProjectStatus } from "@/data/repositories/types";
 import { projectSchema, type ProjectInput } from "./schemas";
 import { z } from "zod";
 
+const projectIdsSchema = z
+  .array(z.string().min(1))
+  .max(500)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: "Un projet ne peut apparaître qu'une seule fois",
+  });
+
+const dailyProgressSchema = z.object({
+  workDate: z.string().date(),
+  workedProjectIds: projectIdsSchema,
+  completedProjectIds: projectIdsSchema,
+});
+
 const cancellationSchema = z.object({
   retainedAmount: z.string().regex(/^\d+(?:[.,]\d{1,2})?$/, "Montant invalide"),
   retainedFxRate: z
@@ -68,22 +81,20 @@ export async function setProjectStatus(
   return project;
 }
 
-export async function toggleWorkLog(
-  projectId: string,
-  workDate: string,
-  worked: boolean,
-) {
-  if (worked) {
-    await db.workLogs.upsert({
-      projectId,
-      workDate,
-      note: null,
-    });
-  } else {
-    await db.workLogs.remove(projectId, workDate);
-  }
+export async function validateDailyProgress(input: {
+  workDate: string;
+  workedProjectIds: string[];
+  completedProjectIds: string[];
+}) {
+  const parsed = dailyProgressSchema.parse(input);
+  const result = await db.dailyTracking.validate(parsed);
   revalidatePath("/");
-  revalidatePath(`/projets/${projectId}`);
+  revalidatePath("/aujourdhui");
+  revalidatePath("/projets");
+  for (const projectId of parsed.completedProjectIds) {
+    revalidatePath(`/projets/${projectId}`);
+  }
+  return result;
 }
 
 export async function cancelProject(

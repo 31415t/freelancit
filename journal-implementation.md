@@ -22,3 +22,15 @@
 - Inclusion des relations client/projet/catégorie et des montants/taux en devise de base; les dépenses générales sont exportées aussi.
 - Sérialisation CSV avec échappement des champs et protection contre les formules de tableur.
 - Contrôles : `npm run check` (68 tests), `npm run test:e2e` (14 tests) et `npm run build`.
+
+## 2026-12-01 — Ajustement métier « Aujourd'hui »
+
+- Les boutons « Avancement » et « Marquer comme terminé » sont provisoires; terminer ajoute aussi le projet au travail déclaré.
+- « Valider la journée » enregistre ensemble les journaux sélectionnés et les fins de projet, puis affiche un mini-rapport limité aux comptes non nuls.
+- La pause et l'annulation restent hors de cet écran pour préserver leurs workflows dédiés.
+
+## 2026-12-01 — Ajustement des filtres de projets
+
+- Les statuts sont des filtres multi-sélection; leurs effectifs tiennent compte de la recherche, du client et de la catégorie, mais pas des autres statuts sélectionnés.
+- Les sélections sont conservées dans l'URL et restent synchronisées avec l'historique de navigation.
+- Ajout du compteur de résultats paginé par cinq projets et du bouton de réinitialisation des filtres.

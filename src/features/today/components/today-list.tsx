@@ -1,66 +1,182 @@
 "use client";
 
 import Link from "next/link";
-import { useOptimistic, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
 
-import type {
-  Project,
-  ProjectStatus,
-  WorkLog,
-} from "@/data/repositories/types";
-import { Button } from "@/components/ui/button";
+import type { Project, WorkLog } from "@/data/repositories/types";
+import { daysUntilDate } from "@/domain/dates";
+import { sortProjectsByDueDate } from "@/domain/project-deadline";
 import { Badge } from "@/components/ui/badge";
-import { setProjectStatus, toggleWorkLog } from "@/features/projects/actions";
+import { Button } from "@/components/ui/button";
+import { validateDailyProgress } from "@/features/projects/actions";
 
 interface TodayListProps {
   projects: Project[];
   workLogs: WorkLog[];
+  today: string;
 }
 
-export function TodayList({ projects, workLogs }: TodayListProps) {
-  const [workDate, setWorkDate] = useState(
-    new Date().toISOString().slice(0, 10),
+interface DayReport {
+  date: string;
+  workedCount: number;
+  completedCount: number;
+}
+
+function savedSelections(workLogs: WorkLog[]): Map<string, Set<string>> {
+  const selections = new Map<string, Set<string>>();
+  for (const log of workLogs) {
+    const projectIds = selections.get(log.workDate) ?? new Set<string>();
+    projectIds.add(log.projectId);
+    selections.set(log.workDate, projectIds);
+  }
+  return selections;
+}
+
+export function TodayList(props: TodayListProps) {
+  const router = useRouter();
+  const [report, setReport] = useState<DayReport | null>(null);
+
+  if (report) {
+    return (
+      <DailyReport
+        report={report}
+        onReturn={() => {
+          setReport(null);
+          router.refresh();
+        }}
+      />
+    );
+  }
+
+  return <TodayForm {...props} onValidated={setReport} />;
+}
+
+function DailyReport({
+  report,
+  onReturn,
+}: {
+  report: DayReport;
+  onReturn: () => void;
+}) {
+  const dateLabel = new Intl.DateTimeFormat("fr-HT", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${report.date}T12:00:00.000Z`));
+
+  return (
+    <main
+      className="mx-auto w-full max-w-screen-xl px-4 py-6 lg:px-8"
+      role="status"
+      aria-live="polite"
+    >
+      <header>
+        <p className="text-sm text-muted">{dateLabel}</p>
+        <h1 className="mt-1 text-2xl font-semibold">Journée validée</h1>
+      </header>
+      <section className="mt-6 grid gap-3 border border-border bg-surface p-4">
+        {report.workedCount > 0 ? (
+          <p>
+            Travail effectué sur {report.workedCount}{" "}
+            {report.workedCount === 1 ? "projet" : "projets"}.
+          </p>
+        ) : null}
+        {report.completedCount > 0 ? (
+          <p>
+            {report.completedCount}{" "}
+            {report.completedCount === 1 ? "projet marqué" : "projets marqués"}{" "}
+            comme terminé{report.completedCount === 1 ? "" : "s"}.
+          </p>
+        ) : null}
+      </section>
+      <Button className="mt-6 w-full sm:w-auto" onClick={onReturn}>
+        Retour à Aujourd&apos;hui
+      </Button>
+    </main>
   );
+}
+
+function TodayForm({
+  projects,
+  workLogs,
+  today,
+  onValidated,
+}: TodayListProps & { onValidated: (report: DayReport) => void }) {
+  const [workDate, setWorkDate] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [workedIds, setWorkedIds] = useOptimistic(
-    new Set(
-      workLogs
-        .filter((log) => log.workDate === workDate)
-        .map((log) => log.projectId),
-    ),
+  const [workedByDate, setWorkedByDate] = useState(() =>
+    savedSelections(workLogs),
   );
+  const [completedByDate, setCompletedByDate] = useState(
+    () => new Map<string, Set<string>>(),
+  );
+  const persistedByDate = useMemo(() => savedSelections(workLogs), [workLogs]);
+  const orderedProjects = useMemo(
+    () => sortProjectsByDueDate(projects),
+    [projects],
+  );
+  const workedIds =
+    workedByDate.get(workDate) ??
+    persistedByDate.get(workDate) ??
+    new Set<string>();
+  const completedIds = completedByDate.get(workDate) ?? new Set();
 
-  function toggle(projectId: string, worked: boolean) {
-    setWorkedIds((current) => {
-      const next = new Set(current);
-      if (worked) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
-    startTransition(async () => {
-      try {
-        await toggleWorkLog(projectId, workDate, !worked);
-      } catch (caught) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Impossible d'enregistrer la journée",
-        );
+  function dueDateLabel(dueDate: string): string {
+    const remaining = daysUntilDate(dueDate, today);
+    if (remaining === 0) return "Aujourd'hui";
+    if (remaining === 1) return "Dans 1 jour";
+    if (remaining > 1) return `Dans ${remaining} jours`;
+    if (remaining === -1) return "En retard de 1 jour";
+    return `En retard de ${Math.abs(remaining)} jours`;
+  }
+
+  function toggleWorked(projectId: string) {
+    setWorkedByDate((current) => {
+      const next = new Map(current);
+      const selected = new Set(
+        current.get(workDate) ?? persistedByDate.get(workDate) ?? [],
+      );
+      if (selected.has(projectId)) {
+        selected.delete(projectId);
+      } else {
+        selected.add(projectId);
       }
+      next.set(workDate, selected);
+      return next;
     });
   }
 
-  async function changeStatus(projectId: string, status: ProjectStatus) {
+  function toggleCompleted(projectId: string) {
+    const nextCompleted = new Set(completedIds);
+    if (nextCompleted.has(projectId)) {
+      nextCompleted.delete(projectId);
+    } else {
+      nextCompleted.add(projectId);
+      const nextWorked = new Set(workedIds);
+      nextWorked.add(projectId);
+      setWorkedByDate((current) => new Map(current).set(workDate, nextWorked));
+    }
+    setCompletedByDate((current) =>
+      new Map(current).set(workDate, nextCompleted),
+    );
+  }
+
+  function submitDay() {
     setError(null);
     startTransition(async () => {
       try {
-        await setProjectStatus(projectId, status, workDate);
+        const result = await validateDailyProgress({
+          workDate,
+          workedProjectIds: [...new Set([...workedIds, ...completedIds])],
+          completedProjectIds: [...completedIds],
+        });
+        onValidated({ date: workDate, ...result });
       } catch (caught) {
         setError(
           caught instanceof Error
             ? caught.message
-            : "Impossible de changer le statut",
+            : "Impossible de valider la journée",
         );
       }
     });
@@ -74,17 +190,22 @@ export function TodayList({ projects, workLogs }: TodayListProps) {
           <h1 className="mt-1 text-2xl font-semibold">Aujourd&apos;hui</h1>
         </div>
         <label className="grid min-w-44 gap-1 text-sm font-medium">
-          Date
+          Date de travail
           <input
             type="date"
             className="border border-border bg-background px-3"
             value={workDate}
+            disabled={isPending}
             onChange={(event) => setWorkDate(event.target.value)}
           />
         </label>
       </header>
 
-      {error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}
+      {error ? (
+        <p className="mt-4 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {projects.length === 0 ? (
         <section className="mt-6 border border-border bg-surface p-6">
@@ -98,56 +219,60 @@ export function TodayList({ projects, workLogs }: TodayListProps) {
         </section>
       ) : (
         <div className="mt-6 divide-y divide-border border-y border-border">
-          {projects.map((project) => {
+          {orderedProjects.map((project) => {
             const worked = workedIds.has(project.id);
+            const completed = completedIds.has(project.id);
             return (
               <article
                 key={project.id}
-                className="grid min-h-20 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_220px]"
+                className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_300px] sm:items-center"
               >
-                <label className="flex min-h-11 items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={worked}
-                    disabled={isPending}
-                    onChange={() => toggle(project.id, worked)}
-                    className="size-5"
-                  />
-                  <span className="min-w-0">
-                    <Link
-                      href={`/projets/${project.id}`}
-                      className="block font-medium"
-                    >
-                      {project.name}
-                    </Link>
-                    {project.dueDate ? (
-                      <span className="mt-1 block text-sm text-muted">
-                        Échéance : {project.dueDate}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <Badge tone={worked ? "success" : "neutral"}>
-                    {worked ? "Travaillé" : "À valider"}
-                  </Badge>
-                  <select
-                    className="min-w-32 flex-1 border border-border bg-background px-3"
-                    value={project.status}
-                    disabled={isPending}
-                    aria-label={`Statut de ${project.name}`}
-                    onChange={(event) =>
-                      void changeStatus(
-                        project.id,
-                        event.target.value as ProjectStatus,
-                      )
-                    }
+                <div className="min-w-0">
+                  <Link
+                    href={`/projets/${project.id}`}
+                    className="block min-h-11 content-center font-medium"
                   >
-                    <option value="active">Actif</option>
-                    <option value="paused">En pause</option>
-                    <option value="completed">Terminé</option>
-                    <option value="cancelled">Annulé</option>
-                  </select>
+                    {project.name}
+                  </Link>
+                  {project.dueDate ? (
+                    <p className="mt-1 text-sm text-muted">
+                      Échéance : {project.dueDate} ·{" "}
+                      <span
+                        className={
+                          daysUntilDate(project.dueDate, today) < 0
+                            ? "text-danger"
+                            : undefined
+                        }
+                      >
+                        {dueDateLabel(project.dueDate)}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm text-muted">Sans échéance</p>
+                  )}
+                  {worked ? (
+                    <Badge className="mt-2" tone="success">
+                      Avancement sélectionné
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant={worked ? "primary" : "secondary"}
+                    aria-pressed={worked}
+                    disabled={isPending || completed}
+                    onClick={() => toggleWorked(project.id)}
+                  >
+                    Avancement
+                  </Button>
+                  <Button
+                    variant={completed ? "primary" : "secondary"}
+                    aria-pressed={completed}
+                    disabled={isPending}
+                    onClick={() => toggleCompleted(project.id)}
+                  >
+                    Marquer comme terminé
+                  </Button>
                 </div>
               </article>
             );
@@ -157,31 +282,8 @@ export function TodayList({ projects, workLogs }: TodayListProps) {
 
       {projects.length > 0 ? (
         <div className="sticky bottom-[64px] mt-6 border-t border-border bg-background py-3 lg:bottom-0">
-          <Button
-            className="w-full"
-            disabled={isPending}
-            onClick={() => {
-              setError(null);
-              startTransition(async () => {
-                try {
-                  await Promise.all(
-                    projects
-                      .filter((project) => workedIds.has(project.id))
-                      .map((project) =>
-                        toggleWorkLog(project.id, workDate, true),
-                      ),
-                  );
-                } catch (caught) {
-                  setError(
-                    caught instanceof Error
-                      ? caught.message
-                      : "Impossible de valider la journée",
-                  );
-                }
-              });
-            }}
-          >
-            Valider la journée
+          <Button className="w-full" disabled={isPending} onClick={submitDay}>
+            {isPending ? "Validation…" : "Valider la journée"}
           </Button>
         </div>
       ) : null}

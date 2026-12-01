@@ -70,6 +70,14 @@ export interface StatusHistoryRepository {
   listByProject(projectId: UUID): Promise<StatusHistory[]>;
 }
 
+export interface DailyTrackingRepository {
+  validate(input: {
+    workDate: string;
+    workedProjectIds: UUID[];
+    completedProjectIds: UUID[];
+  }): Promise<{ workedCount: number; completedCount: number }>;
+}
+
 export interface PaymentsRepository {
   listByProject(projectId: UUID): Promise<Payment[]>;
   list(): Promise<Payment[]>;
@@ -107,6 +115,7 @@ export interface Repositories {
   projects: ProjectsRepository;
   workLogs: WorkLogsRepository;
   statusHistory: StatusHistoryRepository;
+  dailyTracking: DailyTrackingRepository;
   payments: PaymentsRepository;
   expenses: ExpensesRepository;
   recurring: RecurringRepository;

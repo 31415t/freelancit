@@ -1,8 +1,9 @@
 "use client";
 
-import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { Archive, Pencil, Plus, RotateCcw } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import type { Category, ProjectTemplate } from "@/data/repositories/types";
@@ -10,12 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { createCategory } from "@/features/categories/actions";
 import {
-  categorySchema,
-  type CategoryInput,
-} from "@/features/categories/schemas";
-import { createTemplate } from "@/features/templates/actions";
+  createTemplate,
+  setTemplateArchived,
+  updateTemplate,
+} from "@/features/templates/actions";
 import {
   templateSchema,
   type TemplateInput,
@@ -30,10 +30,12 @@ export function TemplateList({
   initialTemplates,
   initialCategories,
 }: TemplateListProps) {
+  const router = useRouter();
   const [templateOpen, setTemplateOpen] = useState(false);
-  const [categoryOpen, setCategoryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
 
   const templateForm = useForm<TemplateInput>({
     resolver: zodResolver(templateSchema),
@@ -46,18 +48,31 @@ export function TemplateList({
       deliverables: "",
     },
   });
-  const categoryForm = useForm<CategoryInput>({
-    resolver: zodResolver(categorySchema),
-    defaultValues: { name: "", isDefault: false },
+  const selectedCategoryId = useWatch({
+    control: templateForm.control,
+    name: "categoryId",
   });
+  const templates = useMemo(
+    () =>
+      initialTemplates.filter(
+        (template) => showArchived || template.archivedAt === null,
+      ),
+    [initialTemplates, showArchived],
+  );
 
   function submitTemplate(input: TemplateInput) {
     setError(null);
     startTransition(async () => {
       try {
-        await createTemplate(input);
+        if (editingId) {
+          await updateTemplate(editingId, input);
+        } else {
+          await createTemplate(input);
+        }
         templateForm.reset();
+        setEditingId(null);
         setTemplateOpen(false);
+        router.refresh();
       } catch (caught) {
         setError(
           caught instanceof Error
@@ -68,18 +83,44 @@ export function TemplateList({
     });
   }
 
-  function submitCategory(input: CategoryInput) {
+  function startCreate() {
+    setEditingId(null);
+    templateForm.reset({
+      name: "",
+      categoryId:
+        initialCategories.find((category) => !category.archivedAt)?.id ?? "",
+      deliveryDays: "5",
+      minPrice: "100",
+      currency: "USD",
+      deliverables: "",
+    });
+    setTemplateOpen(true);
+  }
+
+  function startEdit(template: ProjectTemplate) {
+    setEditingId(template.id);
+    templateForm.reset({
+      name: template.name,
+      categoryId: template.categoryId,
+      deliveryDays: String(template.deliveryDays),
+      minPrice: template.minPrice,
+      currency: template.currency === "HTG" ? "HTG" : "USD",
+      deliverables: template.deliverables.join("\n"),
+    });
+    setTemplateOpen(true);
+  }
+
+  function archive(template: ProjectTemplate) {
     setError(null);
     startTransition(async () => {
       try {
-        await createCategory(input);
-        categoryForm.reset();
-        setCategoryOpen(false);
+        await setTemplateArchived(template.id, template.archivedAt === null);
+        router.refresh();
       } catch (caught) {
         setError(
           caught instanceof Error
             ? caught.message
-            : "Impossible d'enregistrer la catégorie",
+            : "Impossible de modifier l'archivage du modèle",
         );
       }
     });
@@ -88,31 +129,25 @@ export function TemplateList({
   return (
     <div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setTemplateOpen(true)}>
+        <Button onClick={startCreate}>
           <Plus size={20} aria-hidden="true" />
           Nouveau modèle
         </Button>
-        <Button variant="secondary" onClick={() => setCategoryOpen(true)}>
-          Nouvelle catégorie
+        <Button
+          variant="secondary"
+          onClick={() => setShowArchived((value) => !value)}
+        >
+          {showArchived ? "Masquer les archivés" : "Afficher les archivés"}
         </Button>
       </div>
 
-      <section className="mt-6">
-        <h2 className="text-sm font-semibold">Catégories</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {initialCategories.map((category) => (
-            <Badge key={category.id}>{category.name}</Badge>
-          ))}
-        </div>
-      </section>
-
-      {initialTemplates.length === 0 ? (
+      {templates.length === 0 ? (
         <section className="mt-6 border border-border bg-surface p-6">
           <p className="text-sm text-muted">Aucun modèle pour le moment.</p>
         </section>
       ) : (
         <div className="mt-6 divide-y divide-border border-y border-border">
-          {initialTemplates.map((template) => (
+          {templates.map((template) => (
             <article
               key={template.id}
               className="flex min-h-20 items-center justify-between gap-4 py-3"
@@ -124,9 +159,41 @@ export function TemplateList({
                   {template.currency}
                 </p>
               </div>
-              <Badge tone="info">
-                {template.deliverables.length} livrables
-              </Badge>
+              <div className="flex items-center gap-1">
+                {template.archivedAt ? (
+                  <Badge tone="warning">Archivé</Badge>
+                ) : (
+                  <Badge tone="info">
+                    {template.deliverables.length} livrables
+                  </Badge>
+                )}
+                <button
+                  type="button"
+                  className="flex size-11 items-center justify-center"
+                  aria-label={`Modifier ${template.name}`}
+                  onClick={() => startEdit(template)}
+                  disabled={isPending || template.archivedAt !== null}
+                >
+                  <Pencil size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="flex size-11 items-center justify-center"
+                  aria-label={
+                    template.archivedAt
+                      ? "Restaurer le modèle"
+                      : "Archiver le modèle"
+                  }
+                  onClick={() => archive(template)}
+                  disabled={isPending}
+                >
+                  {template.archivedAt ? (
+                    <RotateCcw size={18} aria-hidden="true" />
+                  ) : (
+                    <Archive size={18} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </article>
           ))}
         </div>
@@ -135,7 +202,7 @@ export function TemplateList({
       <Sheet
         open={templateOpen}
         onOpenChange={setTemplateOpen}
-        title="Nouveau modèle"
+        title={editingId ? "Modifier le modèle" : "Nouveau modèle"}
       >
         <form
           className="mt-4 grid gap-4"
@@ -152,11 +219,17 @@ export function TemplateList({
               className="border border-border bg-background px-3"
               {...templateForm.register("categoryId")}
             >
-              {initialCategories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
+              {initialCategories
+                .filter(
+                  (category) =>
+                    category.archivedAt === null ||
+                    category.id === selectedCategoryId,
+                )
+                .map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
             </select>
           </label>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -202,40 +275,6 @@ export function TemplateList({
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setTemplateOpen(false)}>
-              Annuler
-            </Button>
-            <Button type="submit" disabled={isPending} className="flex-1">
-              {isPending ? "Enregistrement…" : "Enregistrer"}
-            </Button>
-          </div>
-        </form>
-      </Sheet>
-
-      <Sheet
-        open={categoryOpen}
-        onOpenChange={setCategoryOpen}
-        title="Nouvelle catégorie"
-      >
-        <form
-          className="mt-4 grid gap-4"
-          onSubmit={categoryForm.handleSubmit(submitCategory)}
-        >
-          <label className="grid gap-1 text-sm font-medium">
-            Nom
-            <Input {...categoryForm.register("name")} />
-            {categoryForm.formState.errors.name ? (
-              <span className="text-sm text-danger">
-                {categoryForm.formState.errors.name.message}
-              </span>
-            ) : null}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-sm">
-            <input type="checkbox" {...categoryForm.register("isDefault")} />
-            Catégorie par défaut
-          </label>
-          {error ? <p className="text-sm text-danger">{error}</p> : null}
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setCategoryOpen(false)}>
               Annuler
             </Button>
             <Button type="submit" disabled={isPending} className="flex-1">

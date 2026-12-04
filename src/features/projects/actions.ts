@@ -75,7 +75,18 @@ export async function setProjectStatus(
   status: ProjectStatus,
   changedOn: string,
 ) {
-  const project = await db.projects.setStatus(projectId, status, changedOn);
+  const parsed = z
+    .object({
+      projectId: z.string().min(1),
+      status: z.enum(["active", "paused", "completed", "cancelled"]),
+      changedOn: z.string().date(),
+    })
+    .parse({ projectId, status, changedOn });
+  const project = await db.projects.setStatus(
+    parsed.projectId,
+    parsed.status,
+    parsed.changedOn,
+  );
   revalidatePath("/projets");
   revalidatePath(`/projets/${projectId}`);
   return project;

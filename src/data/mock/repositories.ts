@@ -9,6 +9,7 @@ import {
 import { join } from "node:path";
 
 import { validateStatusTransition } from "../../domain/project-status";
+import { nextDueDate } from "../../domain/recurrences";
 import { env } from "../../lib/env";
 
 import type {
@@ -30,17 +31,27 @@ import type {
   Payment,
   Project,
   ProjectStatus,
+  RecurringOccurrence,
+  RecurringRule,
   UUID,
   WorkLog,
 } from "../repositories/types";
 import { createFixtures, type MockState } from "./fixtures";
 
 const dataDirectory = join(process.cwd(), ".data");
-const stateFile = join(dataDirectory, "pof-mock.json");
+const isTestMode =
+  process.env.NODE_ENV === "test" || process.env.PLAYWRIGHT_TEST === "true";
+const stateFile = join(
+  dataDirectory,
+  isTestMode ? "pof-mock.test.json" : "pof-mock.json",
+);
 
 let state: MockState = loadState();
 
 function loadState(): MockState {
+  if (isTestMode) {
+    return createFixtures();
+  }
   if (existsSync(stateFile)) {
     const savedState = JSON.parse(readFileSync(stateFile, "utf8")) as MockState;
     return {
@@ -55,6 +66,7 @@ function loadState(): MockState {
 }
 
 function persist(): void {
+  if (isTestMode) return;
   mkdirSync(dataDirectory, { recursive: true });
   writeFileSync(stateFile, JSON.stringify(state, null, 2), "utf8");
 }
@@ -106,28 +118,135 @@ export function resetMockState(): void {
 }
 
 export function createMockRepositories(): Repositories {
+  function validateRecurringRule(
+    input: Omit<RecurringRule, "id" | "userId">,
+  ): void {
+    if (
+      !input.description.trim() ||
+      new Big(input.amount).lte(0) ||
+      !/^[A-Z]{3}$/.test(input.currency)
+    ) {
+      throw new Error("Les informations de la règle récurrente sont invalides");
+    }
+    if (input.endOn !== null && input.endOn < input.nextDueOn) {
+      throw new Error("La fin ne peut précéder la prochaine échéance");
+    }
+    if (input.kind === "income") {
+      if (input.projectId === null) {
+        throw new Error("Une récurrence de revenu exige un projet");
+      }
+      const project = findProject(input.projectId);
+      if (
+        project.billingMode !== "recurring" ||
+        project.currency !== input.currency ||
+        findClient(project.clientId).isSelf
+      ) {
+        throw new Error("Le revenu doit viser un projet récurrent compatible");
+      }
+    } else if (input.projectId !== null) {
+      findProject(input.projectId);
+    }
+  }
+
+  function materializeDueOccurrences(): void {
+    const today = new Date().toISOString().slice(0, 10);
+    const pending: RecurringOccurrence[] = [];
+    const nextDueDates = new Map<string, string>();
+
+    for (const rule of state.recurringRules) {
+      if (!rule.isActive) continue;
+      let dueOn = rule.nextDueOn;
+      let generated = 0;
+      while (dueOn <= today && (rule.endOn === null || dueOn <= rule.endOn)) {
+        if (
+          !state.recurringOccurrences.some(
+            (item) => item.ruleId === rule.id && item.dueOn === dueOn,
+          )
+        ) {
+          pending.push({
+            id: newId("occurrence"),
+            userId: state.profile.id,
+            ruleId: rule.id,
+            dueOn,
+            status: "pending",
+            confirmedAmount: rule.amount,
+            paymentId: null,
+            expenseId: null,
+          });
+        }
+        dueOn = nextDueDate(dueOn, rule.cycle);
+        generated += 1;
+        if (generated >= 500 && dueOn <= today) {
+          throw new Error(
+            "Trop d'échéances à générer; veuillez corriger la date de la règle",
+          );
+        }
+      }
+      nextDueDates.set(rule.id, dueOn);
+    }
+
+    const advanced = state.recurringRules.some(
+      (rule) =>
+        nextDueDates.get(rule.id) !== undefined &&
+        nextDueDates.get(rule.id) !== rule.nextDueOn,
+    );
+    if (pending.length === 0 && !advanced) return;
+    state.recurringOccurrences.push(...pending);
+    for (const rule of state.recurringRules) {
+      const nextDueOn = nextDueDates.get(rule.id);
+      if (nextDueOn) {
+        rule.nextDueOn = nextDueOn;
+        if (rule.endOn !== null && nextDueOn > rule.endOn) {
+          rule.isActive = false;
+        }
+      }
+    }
+    persist();
+  }
+
   const auth: AuthRepository = {
     async getCurrentUser() {
       await simulateLatency();
       return state.profile;
     },
+    async updateProfile(input) {
+      await simulateLatency();
+      if (
+        input.baseCurrency !== state.profile.baseCurrency &&
+        (state.payments.length > 0 || state.expenses.length > 0)
+      ) {
+        throw new Error(
+          "La devise de base ne peut plus changer après la saisie de mouvements financiers",
+        );
+      }
+      state.profile = { ...state.profile, ...input };
+      persist();
+      return { ...state.profile };
+    },
   };
 
   const categories: CategoriesRepository = {
-    async list() {
+    async list(includeArchived = false) {
       await simulateLatency();
-      return state.categories.filter((item) => item.archivedAt === null);
+      return state.categories.filter(
+        (item) => includeArchived || item.archivedAt === null,
+      );
     },
     async create(input) {
       await simulateLatency();
       if (
         state.categories.some(
           (category) =>
-            category.archivedAt === null &&
             category.name.toLowerCase() === input.name.toLowerCase(),
         )
       ) {
         throw new Error("Cette catégorie existe déjà");
+      }
+      if (input.isDefault) {
+        state.categories = state.categories.map((category) => ({
+          ...category,
+          isDefault: false,
+        }));
       }
       const created = {
         ...input,
@@ -139,12 +258,72 @@ export function createMockRepositories(): Repositories {
       persist();
       return created;
     },
+    async update(id, input) {
+      await simulateLatency();
+      const category = state.categories.find((item) => item.id === id);
+      if (!category || category.archivedAt !== null) {
+        throw new Error("Catégorie introuvable");
+      }
+      if (
+        state.categories.some(
+          (item) =>
+            item.id !== id &&
+            item.name.toLowerCase() === input.name.toLowerCase(),
+        )
+      ) {
+        throw new Error("Cette catégorie existe déjà");
+      }
+      if (
+        !input.isDefault &&
+        category.isDefault &&
+        !state.categories.some(
+          (item) =>
+            item.id !== id && item.isDefault && item.archivedAt === null,
+        )
+      ) {
+        throw new Error("Gardez au moins une catégorie par défaut");
+      }
+      if (input.isDefault) {
+        state.categories = state.categories.map((item) => ({
+          ...item,
+          isDefault: item.id === id,
+        }));
+      } else {
+        category.isDefault = false;
+      }
+      category.name = input.name;
+      persist();
+      return { ...category };
+    },
+    async setArchived(id, archivedAt) {
+      await simulateLatency();
+      const category = state.categories.find((item) => item.id === id);
+      if (!category) throw new Error("Catégorie introuvable");
+      if (archivedAt !== null && category.isDefault) {
+        const replacement = state.categories.find(
+          (item) =>
+            item.id !== id && item.archivedAt === null && !item.isDefault,
+        );
+        if (!replacement) {
+          throw new Error(
+            "Définissez une autre catégorie par défaut avant l'archivage",
+          );
+        }
+        replacement.isDefault = true;
+        category.isDefault = false;
+      }
+      category.archivedAt = archivedAt;
+      persist();
+      return { ...category };
+    },
   };
 
   const clients: ClientsRepository = {
-    async list() {
+    async list(includeArchived = false) {
       await simulateLatency();
-      return state.clients.filter((item) => item.archivedAt === null);
+      return state.clients.filter(
+        (item) => includeArchived || item.archivedAt === null,
+      );
     },
     async get(id) {
       await simulateLatency();
@@ -186,12 +365,43 @@ export function createMockRepositories(): Repositories {
       persist();
       return client;
     },
+    async update(id, input) {
+      await simulateLatency();
+      const client = state.clients.find((item) => item.id === id);
+      if (!client || client.archivedAt !== null || client.isSelf) {
+        throw new Error("Client introuvable ou non modifiable");
+      }
+      const duplicate = state.clients.some((item) => {
+        if (item.id === id || item.type !== input.type) return false;
+        return input.type === "person"
+          ? item.firstName?.toLowerCase() === input.firstName?.toLowerCase() &&
+              item.lastName?.toLowerCase() === input.lastName?.toLowerCase()
+          : item.companyName?.toLowerCase() ===
+              input.companyName?.toLowerCase();
+      });
+      if (duplicate) throw new Error("Ce client existe déjà");
+      Object.assign(client, input);
+      persist();
+      return { ...client };
+    },
+    async setArchived(id, archivedAt) {
+      await simulateLatency();
+      const client = state.clients.find((item) => item.id === id);
+      if (!client || client.isSelf) {
+        throw new Error("Le client personnel ne peut pas être archivé");
+      }
+      client.archivedAt = archivedAt;
+      persist();
+      return { ...client };
+    },
   };
 
   const templates: TemplatesRepository = {
-    async list() {
+    async list(includeArchived = false) {
       await simulateLatency();
-      return state.templates.filter((item) => item.archivedAt === null);
+      return state.templates.filter(
+        (item) => includeArchived || item.archivedAt === null,
+      );
     },
     async get(id) {
       await simulateLatency();
@@ -202,11 +412,18 @@ export function createMockRepositories(): Repositories {
       if (
         state.templates.some(
           (template) =>
-            template.archivedAt === null &&
             template.name.toLowerCase() === input.name.toLowerCase(),
         )
       ) {
         throw new Error("Ce modèle existe déjà");
+      }
+      if (
+        !state.categories.some(
+          (category) =>
+            category.id === input.categoryId && category.archivedAt === null,
+        )
+      ) {
+        throw new Error("La catégorie du modèle n'est pas disponible");
       }
       const created = {
         ...input,
@@ -217,6 +434,53 @@ export function createMockRepositories(): Repositories {
       state.templates.push(created);
       persist();
       return created;
+    },
+    async update(id, input) {
+      await simulateLatency();
+      const template = state.templates.find((item) => item.id === id);
+      if (!template || template.archivedAt !== null) {
+        throw new Error("Modèle introuvable");
+      }
+      if (
+        state.templates.some(
+          (item) =>
+            item.id !== id &&
+            item.name.toLowerCase() === input.name.toLowerCase(),
+        )
+      ) {
+        throw new Error("Ce modèle existe déjà");
+      }
+      if (
+        !state.categories.some(
+          (item) =>
+            item.id === input.categoryId &&
+            (item.archivedAt === null || item.id === template.categoryId),
+        )
+      ) {
+        throw new Error("La catégorie du modèle n'est pas disponible");
+      }
+      Object.assign(template, input);
+      persist();
+      return { ...template };
+    },
+    async setArchived(id, archivedAt) {
+      await simulateLatency();
+      const template = state.templates.find((item) => item.id === id);
+      if (!template) throw new Error("Modèle introuvable");
+      if (
+        archivedAt === null &&
+        state.templates.some(
+          (item) =>
+            item.id !== id &&
+            item.archivedAt === null &&
+            item.name.toLowerCase() === template.name.toLowerCase(),
+        )
+      ) {
+        throw new Error("Un modèle actif porte déjà ce nom");
+      }
+      template.archivedAt = archivedAt;
+      persist();
+      return { ...template };
     },
   };
 
@@ -516,6 +780,10 @@ export function createMockRepositories(): Repositories {
   };
 
   const expenses: ExpensesRepository = {
+    async list() {
+      await simulateLatency();
+      return state.expenses;
+    },
     async listByProject(projectId) {
       await simulateLatency();
       return state.expenses.filter((item) => item.projectId === projectId);
@@ -538,6 +806,28 @@ export function createMockRepositories(): Repositories {
       persist();
       return created;
     },
+    async update(id, input) {
+      await simulateLatency();
+      const expense = state.expenses.find((item) => item.id === id);
+      if (!expense) throw new Error("Dépense introuvable");
+      if (input.projectId !== null) findProject(input.projectId);
+      if (new Big(input.amount).lte(0) || new Big(input.fxRate).lte(0)) {
+        throw new Error("Le montant et le taux doivent être supérieurs à zéro");
+      }
+      Object.assign(expense, input, {
+        amountBase: amountBase(input.amount, input.fxRate),
+      });
+      persist();
+      return { ...expense };
+    },
+    async remove(id) {
+      await simulateLatency();
+      if (!state.expenses.some((item) => item.id === id)) {
+        throw new Error("Dépense introuvable");
+      }
+      state.expenses = state.expenses.filter((item) => item.id !== id);
+      persist();
+    },
   };
 
   const recurring: RecurringRepository = {
@@ -545,13 +835,35 @@ export function createMockRepositories(): Repositories {
       await simulateLatency();
       return state.recurringRules;
     },
+    async create(input) {
+      await simulateLatency();
+      validateRecurringRule(input);
+      const created: RecurringRule = {
+        ...input,
+        id: newId("rule"),
+        userId: state.profile.id,
+      };
+      state.recurringRules.push(created);
+      persist();
+      return { ...created };
+    },
+    async update(id, input) {
+      await simulateLatency();
+      validateRecurringRule(input);
+      const rule = state.recurringRules.find((item) => item.id === id);
+      if (!rule) throw new Error("Règle récurrente introuvable");
+      Object.assign(rule, input);
+      persist();
+      return { ...rule };
+    },
     async listOccurrences(status) {
       await simulateLatency();
+      materializeDueOccurrences();
       return state.recurringOccurrences.filter(
         (item) => status === undefined || item.status === status,
       );
     },
-    async confirm(id, confirmedAmount) {
+    async confirm(id, confirmedAmount, fxRate) {
       await simulateLatency();
       const occurrence = state.recurringOccurrences.find(
         (item) => item.id === id,
@@ -565,6 +877,9 @@ export function createMockRepositories(): Repositories {
       if (new Big(confirmedAmount).lte(0)) {
         throw new Error("Le montant confirmé doit être supérieur à zéro");
       }
+      if (new Big(fxRate).lte(0)) {
+        throw new Error("Le taux doit être supérieur à zéro");
+      }
 
       const rule = state.recurringRules.find(
         (item) => item.id === occurrence.ruleId,
@@ -573,8 +888,8 @@ export function createMockRepositories(): Repositories {
         throw new Error("Règle récurrente introuvable");
       }
 
-      occurrence.confirmedAmount = confirmedAmount;
-      occurrence.status = "confirmed";
+      let payment: Payment | null = null;
+      let expense: Expense | null = null;
       if (rule.kind === "income") {
         if (rule.projectId === null) {
           throw new Error("Une récurrence de revenu exige un projet");
@@ -583,27 +898,45 @@ export function createMockRepositories(): Repositories {
         if (project.billingMode !== "recurring") {
           throw new Error("Le projet doit être récurrent");
         }
-        const payment = await payments.create({
+        if (project.currency !== rule.currency) {
+          throw new Error("La devise de la règle doit correspondre au projet");
+        }
+        if (findClient(project.clientId).isSelf) {
+          throw new Error(
+            "Un projet personnel ne peut pas recevoir de paiement",
+          );
+        }
+        payment = {
+          id: newId("payment"),
+          userId: state.profile.id,
           projectId: rule.projectId,
           kind: "payment",
           amount: confirmedAmount,
-          fxRate: "1",
+          fxRate,
+          amountBase: amountBase(confirmedAmount, fxRate),
           occurredOn: occurrence.dueOn,
           note: rule.description,
-        });
-        occurrence.paymentId = payment.id;
+        };
       } else {
-        const expense = await expenses.create({
+        expense = {
+          id: newId("expense"),
+          userId: state.profile.id,
           projectId: rule.projectId,
           description: rule.description,
           amount: confirmedAmount,
           currency: rule.currency,
-          fxRate: "1",
+          fxRate,
+          amountBase: amountBase(confirmedAmount, fxRate),
           incurredOn: occurrence.dueOn,
           recurringRuleId: rule.id,
-        });
-        occurrence.expenseId = expense.id;
+        };
       }
+      occurrence.confirmedAmount = confirmedAmount;
+      occurrence.status = "confirmed";
+      occurrence.paymentId = payment?.id ?? null;
+      occurrence.expenseId = expense?.id ?? null;
+      if (payment) state.payments.push(payment);
+      if (expense) state.expenses.push(expense);
       persist();
       return { ...occurrence };
     },

@@ -85,6 +85,7 @@ describe("repositories mock", () => {
     const occurrence = await db.recurring.confirm(
       "occurrence-expense",
       "2000.00",
+      "1",
     );
 
     expect(occurrence.status).toBe("confirmed");
@@ -97,6 +98,7 @@ describe("repositories mock", () => {
     const occurrence = await db.recurring.confirm(
       "occurrence-income",
       "150.00",
+      "1",
     );
 
     expect(occurrence.status).toBe("confirmed");
@@ -329,5 +331,163 @@ describe("repositories mock", () => {
     expect(
       (await db.payments.list()).filter((payment) => payment.kind === "refund"),
     ).toHaveLength(1);
+  });
+
+  it("met à jour le profil de démonstration sans changer son identité", async () => {
+    const db = createMockRepositories();
+    const before = await db.auth.getCurrentUser();
+    const updated = await db.auth.updateProfile({
+      displayName: "Marc D.",
+      baseCurrency: "USD",
+      timezone: "America/Port-au-Prince",
+    });
+
+    expect(updated).toMatchObject({
+      id: before.id,
+      displayName: "Marc D.",
+      baseCurrency: "USD",
+    });
+    await expect(
+      db.auth.updateProfile({
+        displayName: "Marc D.",
+        baseCurrency: "HTG",
+        timezone: "America/Port-au-Prince",
+      }),
+    ).rejects.toThrow("devise de base");
+  });
+
+  it("modifie puis archive et restaure un client sans toucher au client personnel", async () => {
+    const db = createMockRepositories();
+    const updated = await db.clients.update("client-atlas", {
+      type: "company",
+      firstName: null,
+      lastName: null,
+      companyName: "Atlas Conseil modifié",
+      address: null,
+      phone: null,
+      email: null,
+    });
+    expect(updated.companyName).toBe("Atlas Conseil modifié");
+
+    await db.clients.setArchived("client-atlas", "2026-12-04");
+    expect(
+      (await db.clients.list()).some((item) => item.id === "client-atlas"),
+    ).toBe(false);
+    await db.clients.setArchived("client-atlas", null);
+    expect((await db.clients.get("client-atlas"))?.archivedAt).toBeNull();
+    await expect(
+      db.clients.setArchived("client-self", "2026-12-04"),
+    ).rejects.toThrow("personnel");
+  });
+
+  it("garde une seule catégorie par défaut et en choisit une lors de l'archivage", async () => {
+    const db = createMockRepositories();
+    await db.categories.update("cat-design", {
+      name: "Design",
+      isDefault: true,
+    });
+    await db.categories.setArchived("cat-design", "2026-12-04");
+
+    const categories = await db.categories.list();
+    expect(categories.filter((item) => item.isDefault)).toHaveLength(1);
+    expect(categories.find((item) => item.id === "cat-web")?.isDefault).toBe(
+      true,
+    );
+  });
+
+  it("modifie et archive un modèle sans le supprimer", async () => {
+    const db = createMockRepositories();
+    const updated = await db.templates.update("template-web", {
+      name: "Site vitrine révisé",
+      categoryId: "cat-web",
+      deliveryDays: 12,
+      minPrice: "600.00",
+      currency: "USD",
+      deliverables: ["Maquettes", "Publication"],
+    });
+    expect(updated).toMatchObject({
+      name: "Site vitrine révisé",
+      minPrice: "600.00",
+    });
+
+    await db.templates.setArchived(updated.id, "2026-12-04");
+    expect(await db.templates.get(updated.id)).toMatchObject({
+      archivedAt: "2026-12-04",
+    });
+  });
+
+  it("crée, modifie et supprime une dépense avec recalcul du montant de base", async () => {
+    const db = createMockRepositories();
+    const created = await db.expenses.create({
+      projectId: null,
+      description: "Électricité",
+      amount: "1000.00",
+      currency: "HTG",
+      fxRate: "0.008",
+      incurredOn: "2026-12-04",
+      recurringRuleId: null,
+    });
+    expect(created.amountBase).toBe("8.00");
+
+    const updated = await db.expenses.update(created.id, {
+      ...created,
+      amount: "1500.00",
+      fxRate: "0.01",
+    });
+    expect(updated.amountBase).toBe("15.00");
+    await db.expenses.remove(created.id);
+    expect(
+      (await db.expenses.list()).some((item) => item.id === created.id),
+    ).toBe(false);
+  });
+
+  it("confirme une échéance récurrente avec son taux et ne la traite pas si invalide", async () => {
+    const db = createMockRepositories();
+    await expect(
+      db.recurring.confirm("occurrence-income", "150.00", "0"),
+    ).rejects.toThrow("taux");
+    expect(
+      (await db.recurring.listOccurrences()).find(
+        (item) => item.id === "occurrence-income",
+      )?.status,
+    ).toBe("pending");
+
+    const confirmed = await db.recurring.confirm(
+      "occurrence-income",
+      "150.00",
+      "0.75",
+    );
+    const payment = (await db.payments.list()).find(
+      (item) => item.id === confirmed.paymentId,
+    );
+    expect(confirmed.status).toBe("confirmed");
+    expect(payment?.amountBase).toBe("112.50");
+  });
+
+  it("génère et avance les échéances arrivées dans la boîte de réception", async () => {
+    const db = createMockRepositories();
+    const today = new Date().toISOString().slice(0, 10);
+    const rule = await db.recurring.create({
+      kind: "expense",
+      projectId: null,
+      description: "Service local",
+      amount: "25.00",
+      currency: "USD",
+      cycle: "monthly",
+      nextDueOn: today,
+      endOn: null,
+      isActive: true,
+    });
+    const occurrences = await db.recurring.listOccurrences("pending");
+
+    expect(
+      occurrences.some(
+        (item) => item.ruleId === rule.id && item.dueOn === today,
+      ),
+    ).toBe(true);
+    expect(
+      (await db.recurring.listRules()).find((item) => item.id === rule.id)
+        ?.nextDueOn,
+    ).not.toBe(today);
   });
 });

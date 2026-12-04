@@ -9,8 +9,8 @@ export async function getStatisticsReport() {
     await Promise.all([
       db.auth.getCurrentUser(),
       db.projects.list(),
-      db.clients.list(),
-      db.categories.list(),
+      db.clients.list(true),
+      db.categories.list(true),
       db.payments.list(),
       db.expenses.listByProject(null),
     ]);

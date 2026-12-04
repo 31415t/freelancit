@@ -29,9 +29,13 @@ const kindLabels = {
 export function MovementList({
   initialMovements,
   projects,
+  fxRates,
+  today,
 }: {
   initialMovements: Payment[];
   projects: Project[];
+  fxRates: Record<string, string>;
+  today: string;
 }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -46,8 +50,12 @@ export function MovementList({
         projects.find((project) => project.status !== "cancelled")?.id ?? "",
       kind: "payment",
       amount: "",
-      fxRate: "1",
-      occurredOn: new Date().toISOString().slice(0, 10),
+      fxRate:
+        fxRates[
+          projects.find((project) => project.status !== "cancelled")
+            ?.currency ?? "USD"
+        ] ?? "1",
+      occurredOn: today,
       note: "",
     },
   });
@@ -59,6 +67,7 @@ export function MovementList({
         : initialMovements.filter((movement) => movement.kind === filter),
     [initialMovements, filter],
   );
+  const projectField = form.register("projectId");
   function submit(input: MovementInput) {
     setError(null);
     startTransition(async () => {
@@ -84,13 +93,15 @@ export function MovementList({
   function startCreate() {
     setEditingId(null);
     setEditingProjectId(null);
+    const defaultProject = projects.find(
+      (project) => project.status !== "cancelled",
+    );
     form.reset({
-      projectId:
-        projects.find((project) => project.status !== "cancelled")?.id ?? "",
+      projectId: defaultProject?.id ?? "",
       kind: "payment",
       amount: "",
-      fxRate: "1",
-      occurredOn: new Date().toISOString().slice(0, 10),
+      fxRate: fxRates[defaultProject?.currency ?? "USD"] ?? "1",
+      occurredOn: today,
       note: "",
     });
     setOpen(true);
@@ -224,7 +235,19 @@ export function MovementList({
             Projet
             <select
               className="border border-border bg-background px-3"
-              {...form.register("projectId")}
+              {...projectField}
+              onChange={(event) => {
+                projectField.onChange(event);
+                const project = projects.find(
+                  (item) => item.id === event.target.value,
+                );
+                if (
+                  project &&
+                  (!editingId || project.id !== editingProjectId)
+                ) {
+                  form.setValue("fxRate", fxRates[project.currency] ?? "1");
+                }
+              }}
             >
               {projects
                 .filter(

@@ -16,27 +16,45 @@ import type {
 
 export interface AuthRepository {
   getCurrentUser(): Promise<Profile>;
+  updateProfile(
+    input: Pick<Profile, "displayName" | "baseCurrency" | "timezone">,
+  ): Promise<Profile>;
 }
 
 export interface CategoriesRepository {
-  list(): Promise<Category[]>;
+  list(includeArchived?: boolean): Promise<Category[]>;
   create(
     input: Omit<Category, "id" | "userId" | "archivedAt">,
   ): Promise<Category>;
+  update(
+    id: UUID,
+    input: Pick<Category, "name" | "isDefault">,
+  ): Promise<Category>;
+  setArchived(id: UUID, archivedAt: string | null): Promise<Category>;
 }
 
 export interface ClientsRepository {
-  list(): Promise<Client[]>;
+  list(includeArchived?: boolean): Promise<Client[]>;
   get(id: UUID): Promise<Client | null>;
   create(input: Omit<Client, "id" | "userId" | "archivedAt">): Promise<Client>;
+  update(
+    id: UUID,
+    input: Omit<Client, "id" | "userId" | "archivedAt" | "isSelf">,
+  ): Promise<Client>;
+  setArchived(id: UUID, archivedAt: string | null): Promise<Client>;
 }
 
 export interface TemplatesRepository {
-  list(): Promise<ProjectTemplate[]>;
+  list(includeArchived?: boolean): Promise<ProjectTemplate[]>;
   get(id: UUID): Promise<ProjectTemplate | null>;
   create(
     input: Omit<ProjectTemplate, "id" | "userId" | "archivedAt">,
   ): Promise<ProjectTemplate>;
+  update(
+    id: UUID,
+    input: Omit<ProjectTemplate, "id" | "userId" | "archivedAt">,
+  ): Promise<ProjectTemplate>;
+  setArchived(id: UUID, archivedAt: string | null): Promise<ProjectTemplate>;
 }
 
 export interface ProjectsRepository {
@@ -92,18 +110,33 @@ export interface PaymentsRepository {
 }
 
 export interface ExpensesRepository {
+  list(): Promise<Expense[]>;
   listByProject(projectId: UUID | null): Promise<Expense[]>;
   create(
     input: Omit<Expense, "id" | "userId" | "amountBase">,
   ): Promise<Expense>;
+  update(
+    id: UUID,
+    input: Omit<Expense, "id" | "userId" | "amountBase">,
+  ): Promise<Expense>;
+  remove(id: UUID): Promise<void>;
 }
 
 export interface RecurringRepository {
   listRules(): Promise<RecurringRule[]>;
+  create(input: Omit<RecurringRule, "id" | "userId">): Promise<RecurringRule>;
+  update(
+    id: UUID,
+    input: Omit<RecurringRule, "id" | "userId">,
+  ): Promise<RecurringRule>;
   listOccurrences(
     status?: "pending" | "confirmed" | "skipped",
   ): Promise<RecurringOccurrence[]>;
-  confirm(id: UUID, confirmedAmount: string): Promise<RecurringOccurrence>;
+  confirm(
+    id: UUID,
+    confirmedAmount: string,
+    fxRate: string,
+  ): Promise<RecurringOccurrence>;
   skip(id: UUID): Promise<RecurringOccurrence>;
 }
 

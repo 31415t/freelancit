@@ -5,8 +5,24 @@ const scriptSource =
     ? "script-src 'self' 'unsafe-eval' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-inline'";
 
+const codespaceHost = process.env.CODESPACE_NAME
+  ? `${process.env.CODESPACE_NAME}-${process.env.PORT ?? "3000"}.${process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN ?? "app.github.dev"}`
+  : undefined;
+const codespaceLocalOrigin = process.env.CODESPACE_NAME
+  ? `localhost:${process.env.PORT ?? "3000"}`
+  : undefined;
+
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ["127.0.0.1"],
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  allowedDevOrigins: ["127.0.0.1", ...(codespaceHost ? [codespaceHost] : [])],
+  experimental: {
+    serverActions: {
+      allowedOrigins: [
+        ...(codespaceHost ? [codespaceHost] : []),
+        ...(codespaceLocalOrigin ? [codespaceLocalOrigin] : []),
+      ],
+    },
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

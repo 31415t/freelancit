@@ -46,6 +46,7 @@ standardisation, garder ce changement séparé d'une modification métier.
 | [`src/data/mock/repositories.ts`](../src/data/mock/repositories.ts)                                                                       | Implémentation courante des dépôts, règles d'écriture du mock et persistance JSON. Les invariants d'une mutation doivent être vérifiés ici aussi.                 |
 | [`src/data/mock/fixtures.ts`](../src/data/mock/fixtures.ts)                                                                               | Jeu de données initial utilisé quand le mock n'a pas encore d'état sauvegardé.                                                                                    |
 | [`src/data/supabase/index.ts`](../src/data/supabase/index.ts)                                                                             | Adaptateur Supabase provisoire : il lève actuellement une erreur; la sélection `supabase` n'est pas une implémentation opérationnelle.                            |
+| [`supabase/migrations/20261204050000_initial_schema.sql`](../supabase/migrations/20261204050000_initial_schema.sql)                       | Première migration de schéma, provisioning Auth, contraintes métier et RLS. Elle est versionnée localement, mais n'a pas encore été appliquée au projet distant.  |
 | [`src/domain/`](../src/domain/)                                                                                                           | Calculs métier réutilisables et fonctions pures. Plusieurs modules ont des tests unitaires voisins.                                                               |
 | [`src/app/loading.tsx`](../src/app/loading.tsx), les `loading.tsx` de route et [`src/app/error.tsx`](../src/app/error.tsx)                | États de chargement et frontière d'erreur. Il existe aussi une frontière spécifique aux clients dans [`src/app/clients/error.tsx`](../src/app/clients/error.tsx). |
 | [`spec.md`](../spec.md), [`docs/adr/001-architecture-repository.md`](./adr/001-architecture-repository.md) et [`docs/debt.md`](./debt.md) | Cadrage fonctionnel, décision d'architecture d'accès aux données et limites connues. À consulter avant de changer une règle structurante.                         |
@@ -62,7 +63,9 @@ standardisation, garder ce changement séparé d'une modification métier.
   efface les données mock locales : ne l'exécuter que si elles peuvent être
   perdues.
 - Avant d'ajouter un fournisseur de données, compléter son implémentation pour
-  **tous** les contrats concernés. L'adaptateur Supabase actuel est un stub.
+  **tous** les contrats concernés. L'adaptateur Supabase actuel est un stub;
+  la migration initiale constitue uniquement le socle SQL et ne branche pas
+  l'application.
 
 ## 3. Écrans et modules qui les font vivre
 
@@ -103,6 +106,8 @@ standardisation, garder ce changement séparé d'une modification métier.
   [`src/features/projects/components/project-list.tsx`](../src/features/projects/components/project-list.tsx).
 - Fiche, onglets Aperçu/Paiements/Dépenses/Activité, statuts et annulation :
   [`src/features/projects/components/project-detail.tsx`](../src/features/projects/components/project-detail.tsx).
+- Contrôles de fin/réouverture et chronologie :
+  [`src/features/projects/components/project-lifecycle-controls.tsx`](../src/features/projects/components/project-lifecycle-controls.tsx) et [`src/features/projects/components/project-activity.tsx`](../src/features/projects/components/project-activity.tsx).
 - Lectures : [`src/features/projects/queries.ts`](../src/features/projects/queries.ts).
 - Écritures et règles d'entrée : [`src/features/projects/actions.ts`](../src/features/projects/actions.ts) et [`src/features/projects/schemas.ts`](../src/features/projects/schemas.ts).
 - Règles liées : [`src/domain/project-status.ts`](../src/domain/project-status.ts),
@@ -120,20 +125,24 @@ standardisation, garder ce changement séparé d'une modification métier.
 - Création et validation : [`src/features/clients/actions.ts`](../src/features/clients/actions.ts) et [`src/features/clients/schemas.ts`](../src/features/clients/schemas.ts).
 - Le client personnel (« soi-même ») est une notion utilisée par les règles
   financières et les statistiques; ne pas le traiter comme un client ordinaire
-  sans vérifier ces calculs. L'interface actuelle liste et crée les clients.
+  sans vérifier ces calculs. La liste permet de créer, modifier, archiver et
+  restaurer les clients; le client personnel ne peut pas être archivé.
 
 ### Modèles et catégories — `/modeles`
 
 - Route : [`src/app/modeles/page.tsx`](../src/app/modeles/page.tsx).
-- Modèles : [`src/features/templates/components/template-list.tsx`](../src/features/templates/components/template-list.tsx), [`queries.ts`](../src/features/templates/queries.ts), [`actions.ts`](../src/features/templates/actions.ts) et [`schemas.ts`](../src/features/templates/schemas.ts).
-- Catégories : [`queries.ts`](../src/features/categories/queries.ts), [`actions.ts`](../src/features/categories/actions.ts) et [`schemas.ts`](../src/features/categories/schemas.ts).
-- Le composant des modèles permet aussi de créer une catégorie. Les modèles
-  préremplissent le formulaire de création d'un projet.
+- Modèles : [`src/features/templates/components/template-list.tsx`](../src/features/templates/components/template-list.tsx), [`queries.ts`](../src/features/templates/queries.ts), [`actions.ts`](../src/features/templates/actions.ts) et [`schemas.ts`](../src/features/templates/schemas.ts). Les modèles peuvent être modifiés, archivés et restaurés.
+- Catégories : [`src/features/categories/components/category-list.tsx`](../src/features/categories/components/category-list.tsx), [`queries.ts`](../src/features/categories/queries.ts), [`actions.ts`](../src/features/categories/actions.ts) et [`schemas.ts`](../src/features/categories/schemas.ts). Une catégorie par défaut est conservée.
+- Les modèles préremplissent le formulaire de création d'un projet.
 
 ### Finances — `/finances`
 
 - Assemblage de l'écran : [`src/app/finances/page.tsx`](../src/app/finances/page.tsx).
 - Liste et formulaires des mouvements : [`src/features/payments/components/movement-list.tsx`](../src/features/payments/components/movement-list.tsx), [`queries.ts`](../src/features/payments/queries.ts), [`actions.ts`](../src/features/payments/actions.ts) et [`schemas.ts`](../src/features/payments/schemas.ts).
+- Sous-navigation des sections : [`src/features/finances/components/finance-workspace.tsx`](../src/features/finances/components/finance-workspace.tsx); les sections restent dans l'URL.
+- Dépenses : [`src/features/expenses/components/expense-list.tsx`](../src/features/expenses/components/expense-list.tsx), `actions.ts` et `schemas.ts`; gestion ponctuelle liée à un projet ou générale.
+- Récurrences : [`src/features/recurring/components/recurring-rule-list.tsx`](../src/features/recurring/components/recurring-rule-list.tsx) et [`src/features/recurring/components/occurrence-inbox.tsx`](../src/features/recurring/components/occurrence-inbox.tsx). La confirmation crée le mouvement avec un taux figé; l'ignorance ne crée pas de mouvement.
+- Taux de change par défaut : [`src/domain/fx-rates.ts`](../src/domain/fx-rates.ts) et [`src/features/finances/queries.ts`](../src/features/finances/queries.ts); les taux sont recherchés par devise dans les paiements et dépenses, sans modifier l'historique.
 - Exports depuis cet écran : [`src/features/exports/components/export-buttons.tsx`](../src/features/exports/components/export-buttons.tsx) et [`src/features/exports/queries.ts`](../src/features/exports/queries.ts).
 - Format et contenu CSV : [`src/domain/exports.ts`](../src/domain/exports.ts) et [`src/domain/csv.ts`](../src/domain/csv.ts).
 - Les mouvements (versements, remboursements, rabais) changent les calculs
@@ -141,10 +150,8 @@ standardisation, garder ce changement séparé d'une modification métier.
   trouvent notamment dans
   [`src/domain/project-financials.ts`](../src/domain/project-financials.ts) et
   [`src/domain/earnings.ts`](../src/domain/earnings.ts).
-- **Limite actuelle :** la page affiche les paiements et les exports; elle ne
-  fournit pas d'interface dédiée à la création/gestion des dépenses ni des
-  règles récurrentes. Les contrats et les données de ces domaines existent
-  toutefois.
+- Le badge de navigation est alimenté par les occurrences `pending`; la
+  génération des échéances en mode mock se fait lors de leur lecture.
 
 ### Statistiques — `/stats`
 
@@ -159,19 +166,23 @@ standardisation, garder ce changement séparé d'une modification métier.
 ### Paramètres — `/parametres`
 
 - [`src/app/parametres/page.tsx`](../src/app/parametres/page.tsx) affiche
-  actuellement le placeholder [`src/components/placeholder-page.tsx`](../src/components/placeholder-page.tsx).
-  Il n'y a pas encore de gestion de profil/configuration métier dans cet écran.
+  le formulaire [`src/features/settings/components/profile-settings.tsx`](../src/features/settings/components/profile-settings.tsx), validé par `schemas.ts` et enregistré via `actions.ts`.
+- Le profil de démonstration permet de modifier le nom et le fuseau horaire. La
+  devise de base est verrouillée après un mouvement afin d'éviter de présenter
+  des `amount_base` historiques dans une devise erronée.
+- L'authentification email n'est pas simulée : le mock n'est pas une barrière
+  de sécurité; la connexion réelle et l'onboarding sécurisé attendent le backend.
 
 ## 4. Cartographie du domaine partagé
 
 | Domaine                | Fichiers                                                                                                                                                                                                                                   | Écrans ou données potentiellement affectés                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Types et dépôts        | [`src/data/repositories/types.ts`](../src/data/repositories/types.ts), [`src/data/repositories/contracts.ts`](../src/data/repositories/contracts.ts)                                                                                       | Tous les consommateurs de données.                                                                                                        |
-| Argent et conversions  | [`src/domain/money.ts`](../src/domain/money.ts), [`src/domain/project-financials.ts`](../src/domain/project-financials.ts), [`src/domain/earnings.ts`](../src/domain/earnings.ts)                                                          | Projets, tableau de bord, finances, statistiques, exports. Utiliser l'arithmétique décimale; éviter les calculs monétaires avec `Number`. |
+| Argent et conversions  | [`src/domain/money.ts`](../src/domain/money.ts), [`src/domain/project-financials.ts`](../src/domain/project-financials.ts), [`src/domain/earnings.ts`](../src/domain/earnings.ts), [`src/domain/fx-rates.ts`](../src/domain/fx-rates.ts)   | Projets, tableau de bord, finances, statistiques, exports. Utiliser l'arithmétique décimale; éviter les calculs monétaires avec `Number`. |
 | Statuts et annulation  | [`src/domain/project-status.ts`](../src/domain/project-status.ts), [`src/domain/project-cancellation.ts`](../src/domain/project-cancellation.ts), [`src/features/projects/actions.ts`](../src/features/projects/actions.ts), dépôt projets | Fiche projet, Aujourd'hui, tableau de bord, montants conservés/remboursés, statistiques et exports.                                       |
 | Calendrier             | [`src/domain/dates.ts`](../src/domain/dates.ts), [`src/domain/project-deadline.ts`](../src/domain/project-deadline.ts)                                                                                                                     | Aujourd'hui et tableau de bord; dates ISO et fuseau du profil sont importants.                                                            |
 | Dépenses et marges     | [`src/domain/margins.ts`](../src/domain/margins.ts), [`src/domain/statistics.ts`](../src/domain/statistics.ts), [`src/domain/dashboard.ts`](../src/domain/dashboard.ts)                                                                    | Tableau de bord, statistiques, exports et fiches projets. Les dépenses générales ont `projectId: null`.                                   |
-| Récurrences            | [`src/domain/recurrences.ts`](../src/domain/recurrences.ts), contrats et implémentation `recurring` du dépôt mock                                                                                                                          | Occurrences en attente résumées au tableau de bord; pas encore de gestion complète des règles dans l'interface.                           |
+| Récurrences            | [`src/domain/recurrences.ts`](../src/domain/recurrences.ts), contrats et implémentation `recurring` du dépôt mock                                                                                                                          | Finance, badge de navigation, tableau de bord, mouvements confirmés et marges.                                                            |
 | CSV                    | [`src/domain/csv.ts`](../src/domain/csv.ts), [`src/domain/exports.ts`](../src/domain/exports.ts)                                                                                                                                           | Exports des projets, paiements et dépenses. Garder l'échappement et la protection contre les formules de tableur.                         |
 | Journaux et historique | Types `WorkLog`/`StatusHistory`, dépôts correspondants et `dailyTracking`                                                                                                                                                                  | Aujourd'hui, activité d'une fiche projet, reconnaissance des revenus et statistiques.                                                     |
 

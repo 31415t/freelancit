@@ -9,15 +9,18 @@ import type {
   Payment,
   Project,
   ProjectStatus,
+  StatusHistory,
   WorkLog,
 } from "@/data/repositories/types";
+import { projectFinancials } from "@/domain/project-financials";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { setProjectStatus } from "@/features/projects/actions";
 import { cancelProject } from "@/features/projects/actions";
 import { Sheet } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
+import { ProjectActivity } from "@/features/projects/components/project-activity";
+import { ProjectLifecycleControls } from "@/features/projects/components/project-lifecycle-controls";
 
 interface ProjectDetailProps {
   project: Project;
@@ -25,6 +28,9 @@ interface ProjectDetailProps {
   payments: Payment[];
   expenses: Expense[];
   workLogs: WorkLog[];
+  statusHistory: StatusHistory[];
+  today: string;
+  fxRates: Record<string, string>;
 }
 
 const statusLabels: Record<ProjectStatus, string> = {
@@ -40,28 +46,22 @@ export function ProjectDetail({
   payments,
   expenses,
   workLogs,
+  statusHistory,
+  today,
+  fxRates,
 }: ProjectDetailProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [retainedAmount, setRetainedAmount] = useState(project.retainedAmount);
-  const [retainedFxRate, setRetainedFxRate] = useState(project.retainedFxRate);
+  const [retainedFxRate, setRetainedFxRate] = useState(
+    fxRates[project.currency] ?? project.retainedFxRate,
+  );
   const [refundAmount, setRefundAmount] = useState("");
   const [refundFxRate, setRefundFxRate] = useState(
-    payments.at(-1)?.fxRate ?? "1",
+    fxRates[project.currency] ?? payments.at(-1)?.fxRate ?? "1",
   );
   const [cancelError, setCancelError] = useState<string | null>(null);
-
-  function changeStatus(status: ProjectStatus) {
-    startTransition(async () => {
-      await setProjectStatus(
-        project.id,
-        status,
-        new Date().toISOString().slice(0, 10),
-      );
-      router.refresh();
-    });
-  }
 
   function confirmCancellation() {
     setCancelError(null);
@@ -91,6 +91,14 @@ export function ProjectDetail({
     client?.type === "company"
       ? client.companyName
       : [client?.firstName, client?.lastName].filter(Boolean).join(" ");
+  const outstanding = projectFinancials({
+    status: project.status,
+    billingMode: project.billingMode,
+    totalPrice: project.totalPrice,
+    retainedAmount: project.retainedAmount,
+    completedAt: project.completedAt,
+    movements: payments,
+  }).outstanding;
 
   return (
     <main className="mx-auto w-full max-w-screen-xl px-4 py-6 lg:px-8">
@@ -112,23 +120,11 @@ export function ProjectDetail({
         <div className="mt-4 flex flex-wrap gap-2">
           {(project.status === "active" || project.status === "paused") && (
             <>
-              <Button
-                disabled={isPending}
-                onClick={() =>
-                  changeStatus(
-                    project.status === "active" ? "paused" : "active",
-                  )
-                }
-                variant="secondary"
-              >
-                {project.status === "active" ? "Mettre en pause" : "Réactiver"}
-              </Button>
-              <Button
-                disabled={isPending}
-                onClick={() => changeStatus("completed")}
-              >
-                Terminer
-              </Button>
+              <ProjectLifecycleControls
+                project={project}
+                today={today}
+                outstanding={outstanding}
+              />
               <Button
                 disabled={isPending}
                 variant="danger"
@@ -139,13 +135,11 @@ export function ProjectDetail({
             </>
           )}
           {project.status === "completed" || project.status === "cancelled" ? (
-            <Button
-              variant="secondary"
-              disabled={isPending}
-              onClick={() => changeStatus("active")}
-            >
-              Réouvrir
-            </Button>
+            <ProjectLifecycleControls
+              project={project}
+              today={today}
+              outstanding={outstanding}
+            />
           ) : null}
         </div>
       </header>
@@ -227,20 +221,7 @@ export function ProjectDetail({
           )}
         </TabsContent>
         <TabsContent value="activity">
-          {workLogs.length === 0 ? (
-            <p className="text-sm text-muted">Aucune journée enregistrée.</p>
-          ) : (
-            <div className="divide-y divide-border border-y border-border">
-              {workLogs.map((log) => (
-                <div key={log.id} className="min-h-14 py-3 text-sm">
-                  <p>{log.workDate}</p>
-                  {log.note ? (
-                    <p className="mt-1 text-muted">{log.note}</p>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
+          <ProjectActivity workLogs={workLogs} statusHistory={statusHistory} />
         </TabsContent>
       </Tabs>
       <Sheet

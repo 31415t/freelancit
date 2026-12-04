@@ -43,3 +43,30 @@
 ## 2026-12-01 - Étape 9 complétée
 
 - **État** : le taux du montant conservé est désormais saisi à l'annulation et figé dans `retained_fx_rate`; les statistiques n'ont plus à l'estimer.
+
+## 2026-12-04 - Frontend avant branchement backend
+
+- **État** : le propriétaire confirme que les migrations ont été poussées et que la base distante est prête; le frontend utilise encore le mode mock par défaut.
+- **Prochaine étape** : valider le flux Auth, les opérations métier et l'isolation RLS avec des comptes de test avant le basculement de l'environnement utilisé au quotidien.
+- **Attention** : changer `NEXT_PUBLIC_DATA_SOURCE` ne migre pas les données du mock vers Supabase.
+
+- **Quoi** : les scénarios RLS et métier PostgreSQL ont été validés sur une instance temporaire, mais ne sont pas encore automatisés dans la suite du dépôt.
+- **Pourquoi** : il faut empêcher qu'une future modification de migration casse l'isolation utilisateur ou les workflows atomiques.
+- **Quand** : ajouter des tests SQL reproductibles avant la mise en production.
+
+- **État résolu** : les clients SSR, la connexion/inscription email et la déconnexion sont intégrés; le mode mock reste le défaut tant que le push distant n'est pas validé.
+
+- **État résolu** : avant tout push, les migrations restreignent les écritures de catégories aux RPC, empêchent les nouveaux projets/modèles de référencer des catégories archivées et les nouveaux projets de référencer des clients archivés. Les suppressions physiques de clients, projets, modèles et règles récurrentes sont révoquées; les clients sont archivés.
+- **Vérification** : ces règles et la modification de projets/modèles historiques après archivage ont été testées sur PostgreSQL temporaire avec Auth/RLS simulés. Le rapport d'audit n'a pas été modifié.
+
+- **Contrainte métier** : la devise de base ne peut plus être modifiée après un paiement ou une dépense.
+- **Pourquoi** : `amount_base` et les taux déjà figés se réfèrent à la devise de base au moment de la saisie; une conversion historique sûre exige une opération de rebasage explicite.
+- **État** : garde implémenté dans Supabase et le mock.
+
+- **Quoi** : le générateur d'échéances (mock et SQL) borne à 500 les occurrences générées par règle et par passage.
+- **Pourquoi** : éviter une boucle et une transaction non bornées sur une règle ancienne; l'erreur est visible et la règle n'est pas avancée.
+- **Quand** : conserver cette limite ou prévoir une reprise paginée si des règles dépassant ce seuil doivent être prises en charge.
+
+- **Quoi** : Next.js signale que les données dynamiques de `/stats` sont lues hors d'une frontière `Suspense`.
+- **Pourquoi** : l'écran reste fonctionnel, mais cette lecture bloque le rendu/navigation instantanés que permet le prerendering partiel.
+- **Quand** : ajouter un fallback `Suspense` adapté à la page Statistiques.

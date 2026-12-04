@@ -40,14 +40,14 @@ export const createFixtures = (): MockState => {
       id: "cat-design",
       userId,
       name: "Graphic design",
-      isDefault: true,
+      isDefault: false,
       archivedAt: null,
     },
     {
       id: "cat-video",
       userId,
       name: "Montage vidéo",
-      isDefault: true,
+      isDefault: false,
       archivedAt: null,
     },
   ];

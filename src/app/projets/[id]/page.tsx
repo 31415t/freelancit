@@ -1,13 +1,17 @@
 import { notFound } from "next/navigation";
 
 import { getProject } from "@/features/projects/queries";
-import { listProjectClients } from "@/features/projects/queries";
 import {
+  getProjectClient,
   listProjectExpenses,
   listProjectPayments,
+  listProjectStatusHistory,
   listProjectWorkLogs,
 } from "@/features/projects/queries";
 import { ProjectDetail } from "@/features/projects/components/project-detail";
+import { db } from "@/data";
+import { todayInTimezone } from "@/domain/dates";
+import { getLatestFxRates } from "@/features/finances/queries";
 
 export default async function ProjectPage({
   params,
@@ -18,13 +22,23 @@ export default async function ProjectPage({
   const project = await getProject(id);
   if (!project) notFound();
 
-  const [clients, payments, expenses, workLogs] = await Promise.all([
-    listProjectClients(),
+  const [
+    client,
+    payments,
+    expenses,
+    workLogs,
+    statusHistory,
+    profile,
+    fxRates,
+  ] = await Promise.all([
+    getProjectClient(project.clientId),
     listProjectPayments(id),
     listProjectExpenses(id),
     listProjectWorkLogs(id),
+    listProjectStatusHistory(id),
+    db.auth.getCurrentUser(),
+    getLatestFxRates(),
   ]);
-  const client = clients.find((item) => item.id === project.clientId) ?? null;
 
   return (
     <ProjectDetail
@@ -33,6 +47,9 @@ export default async function ProjectPage({
       payments={payments}
       expenses={expenses}
       workLogs={workLogs}
+      statusHistory={statusHistory}
+      today={todayInTimezone(profile.timezone)}
+      fxRates={fxRates}
     />
   );
 }

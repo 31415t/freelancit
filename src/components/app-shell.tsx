@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   LayoutGrid,
   ChartNoAxesCombined,
+  LogOut,
   Menu,
   Settings,
   Users,
@@ -16,6 +17,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { Sheet } from "@/components/ui/sheet";
+import { signOut } from "@/app/auth-actions";
 
 const navigation = [
   { href: "/", label: "Tableau de bord", icon: ChartNoAxesCombined },
@@ -32,13 +34,21 @@ const mobileNavigation = navigation.filter((item) =>
   ["/", "/aujourdhui", "/projets", "/finances"].includes(item.href),
 );
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  pendingRecurringCount,
+  showSignOut,
+}: {
+  children: ReactNode;
+  pendingRecurringCount: number;
+  showSignOut: boolean;
+}) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div className="min-h-dvh bg-background">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
         <div className="flex h-16 items-center border-b border-border px-4">
           <Link
             href="/"
@@ -47,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             POF
           </Link>
         </div>
-        <nav className="p-2" aria-label="Navigation principale">
+        <nav className="flex-1 p-2" aria-label="Navigation principale">
           {navigation.map((item) => {
             const Icon = item.icon;
             const active =
@@ -67,10 +77,29 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <Icon size={20} aria-hidden="true" />
                 {item.label}
+                {item.href === "/finances" && pendingRecurringCount > 0 ? (
+                  <span
+                    className="ml-auto min-w-5 rounded-sm bg-warning px-1 text-center text-xs text-foreground"
+                    aria-label={`${pendingRecurringCount} échéances à traiter`}
+                  >
+                    {pendingRecurringCount}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
         </nav>
+        {showSignOut ? (
+          <form action={signOut} className="border-t border-border p-3">
+            <button
+              type="submit"
+              className="flex min-h-11 w-full items-center gap-3 px-3 text-sm text-muted hover:bg-background hover:text-foreground"
+            >
+              <LogOut size={18} aria-hidden="true" />
+              Déconnexion
+            </button>
+          </form>
+        ) : null}
       </aside>
 
       <header className="fixed inset-x-0 top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background px-4 lg:hidden">
@@ -104,12 +133,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-16 flex-col items-center justify-center gap-1 text-xs ${
+              className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs ${
                 active ? "font-medium text-accent" : "text-muted"
               }`}
             >
               <Icon size={20} aria-hidden="true" />
               <span>{item.label}</span>
+              {item.href === "/finances" && pendingRecurringCount > 0 ? (
+                <span
+                  className="absolute right-2 top-1 min-w-4 rounded-sm bg-warning px-1 text-center text-[10px] leading-4 text-foreground"
+                  aria-label={`${pendingRecurringCount} échéances à traiter`}
+                >
+                  {pendingRecurringCount}
+                </span>
+              ) : null}
             </Link>
           );
         })}
@@ -141,6 +178,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
+        {showSignOut ? (
+          <form action={signOut} className="mt-4 border-t border-border pt-3">
+            <button
+              type="submit"
+              className="flex min-h-11 w-full items-center gap-3 px-2 text-sm text-muted"
+            >
+              <LogOut size={18} aria-hidden="true" />
+              Déconnexion
+            </button>
+          </form>
+        ) : null}
       </Sheet>
     </div>
   );

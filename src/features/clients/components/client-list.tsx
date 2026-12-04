@@ -1,11 +1,16 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Archive, Pencil, Plus, RotateCcw } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { createClient } from "@/features/clients/actions";
+import {
+  createClient,
+  setClientArchived,
+  updateClient,
+} from "@/features/clients/actions";
 import { clientSchema, type ClientInput } from "@/features/clients/schemas";
 import type { Client } from "@/data/repositories/types";
 import { Badge } from "@/components/ui/badge";
@@ -14,9 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 
 export function ClientList({ initialClients }: { initialClients: Client[] }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [type, setType] = useState<"person" | "company">("person");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const form = useForm<ClientInput>({
@@ -34,28 +42,82 @@ export function ClientList({ initialClients }: { initialClients: Client[] }) {
 
   const clients = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return initialClients;
-    return initialClients.filter((client) =>
-      [client.firstName, client.lastName, client.companyName, client.email]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
+    return initialClients.filter(
+      (client) =>
+        (showArchived || client.archivedAt === null) &&
+        [client.firstName, client.lastName, client.companyName, client.email]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
     );
-  }, [initialClients, search]);
+  }, [initialClients, search, showArchived]);
 
   function submit(input: ClientInput) {
     setError(null);
     startTransition(async () => {
       try {
-        await createClient(input);
+        if (editingId) {
+          await updateClient(editingId, input);
+        } else {
+          await createClient(input);
+        }
         form.reset();
+        setEditingId(null);
+        setType("person");
         setOpen(false);
+        router.refresh();
       } catch (caught) {
         setError(
           caught instanceof Error
             ? caught.message
             : "Impossible d'enregistrer le client",
+        );
+      }
+    });
+  }
+
+  function startCreate() {
+    setEditingId(null);
+    setType("person");
+    form.reset({
+      type: "person",
+      firstName: "",
+      lastName: "",
+      companyName: "",
+      address: "",
+      phone: "",
+      email: "",
+    });
+    setOpen(true);
+  }
+
+  function startEdit(client: Client) {
+    setEditingId(client.id);
+    setType(client.type);
+    form.reset({
+      type: client.type,
+      firstName: client.firstName ?? "",
+      lastName: client.lastName ?? "",
+      companyName: client.companyName ?? "",
+      address: client.address ?? "",
+      phone: client.phone ?? "",
+      email: client.email ?? "",
+    });
+    setOpen(true);
+  }
+
+  function archive(client: Client) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await setClientArchived(client.id, client.archivedAt === null);
+        router.refresh();
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Impossible de modifier l'archivage du client",
         );
       }
     });
@@ -71,7 +133,13 @@ export function ClientList({ initialClients }: { initialClients: Client[] }) {
           placeholder="Rechercher un client"
           aria-label="Rechercher un client"
         />
-        <Button onClick={() => setOpen(true)} className="sm:min-w-40">
+        <Button
+          variant="secondary"
+          onClick={() => setShowArchived((value) => !value)}
+        >
+          {showArchived ? "Masquer les archivés" : "Afficher les archivés"}
+        </Button>
+        <Button onClick={startCreate} className="sm:min-w-40">
           <Plus size={20} aria-hidden="true" />
           Ajouter un client
         </Button>
@@ -110,16 +178,52 @@ export function ClientList({ initialClients }: { initialClients: Client[] }) {
               {client.isSelf ? (
                 <Badge tone="info">Personnel</Badge>
               ) : (
-                <Badge>
-                  {client.type === "company" ? "Entreprise" : "Personne"}
-                </Badge>
+                <div className="flex items-center gap-1">
+                  {client.archivedAt ? (
+                    <Badge tone="warning">Archivé</Badge>
+                  ) : (
+                    <Badge>
+                      {client.type === "company" ? "Entreprise" : "Personne"}
+                    </Badge>
+                  )}
+                  <button
+                    type="button"
+                    className="flex size-11 items-center justify-center"
+                    aria-label={`Modifier ${client.companyName ?? client.firstName ?? "le client"}`}
+                    onClick={() => startEdit(client)}
+                    disabled={isPending || client.archivedAt !== null}
+                  >
+                    <Pencil size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="flex size-11 items-center justify-center"
+                    aria-label={
+                      client.archivedAt
+                        ? "Restaurer le client"
+                        : "Archiver le client"
+                    }
+                    onClick={() => archive(client)}
+                    disabled={isPending}
+                  >
+                    {client.archivedAt ? (
+                      <RotateCcw size={18} aria-hidden="true" />
+                    ) : (
+                      <Archive size={18} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               )}
             </article>
           ))}
         </div>
       )}
 
-      <Sheet open={open} onOpenChange={setOpen} title="Ajouter un client">
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title={editingId ? "Modifier le client" : "Ajouter un client"}
+      >
         <form
           className="mt-4 grid gap-4"
           onSubmit={form.handleSubmit(submit)}
@@ -203,7 +307,11 @@ export function ClientList({ initialClients }: { initialClients: Client[] }) {
           </label>
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           <div className="sticky bottom-0 flex gap-2 bg-background py-3">
-            <Button variant="secondary" onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setOpen(false)}
+            >
               Annuler
             </Button>
             <Button type="submit" disabled={isPending} className="flex-1">

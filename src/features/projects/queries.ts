@@ -18,6 +18,11 @@ export async function listProjectClients() {
   return db.clients.list();
 }
 
+export async function getProjectClient(clientId: string) {
+  await connection();
+  return db.clients.get(clientId);
+}
+
 export async function listProjectCategories() {
   await connection();
   return db.categories.list();
@@ -41,4 +46,9 @@ export async function listProjectExpenses(projectId: string) {
 export async function listProjectWorkLogs(projectId: string) {
   await connection();
   return db.workLogs.listByProject(projectId);
+}
+
+export async function listProjectStatusHistory(projectId: string) {
+  await connection();
+  return db.statusHistory.listByProject(projectId);
 }

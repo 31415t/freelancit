@@ -8,8 +8,8 @@ export async function getExportData(): Promise<ExportData> {
   const [projects, clients, categories, payments, generalExpenses] =
     await Promise.all([
       db.projects.list(),
-      db.clients.list(),
-      db.categories.list(),
+      db.clients.list(true),
+      db.categories.list(true),
       db.payments.list(),
       db.expenses.listByProject(null),
     ]);

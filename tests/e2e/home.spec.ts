@@ -186,6 +186,53 @@ test("affiche les mouvements financiers", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("affiche la gestion des dépenses et des échéances récurrentes", async ({
+  page,
+}) => {
+  await page.goto("/finances?section=expenses");
+  await expect(page.getByRole("link", { name: "Dépenses" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.getByRole("button", { name: "Ajouter une dépense" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ajouter une dépense" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Taux vers devise de base")).toHaveValue("1");
+  await page.getByRole("button", { name: "Annuler" }).click();
+
+  await page.getByRole("link", { name: "Récurrences" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Échéances à traiter" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Ajouter une règle" }),
+  ).toBeVisible();
+  const desktopNavigation = page.getByRole("navigation", {
+    name: "Navigation principale",
+  });
+  const navigation = (await desktopNavigation.isVisible())
+    ? desktopNavigation
+    : page.getByRole("navigation", { name: "Navigation mobile" });
+  await expect(navigation).toContainText("2");
+});
+
+test("avertit du solde restant et permet de choisir la date de livraison", async ({
+  page,
+}) => {
+  await page.goto("/projets/project-active");
+  await page.getByRole("button", { name: "Terminer" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Terminer le projet" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Date de livraison")).toHaveValue(
+    /^\d{4}-\d{2}-\d{2}$/,
+  );
+  await expect(
+    page.getByText(/Un solde de 450\.00 USD reste à recevoir/),
+  ).toBeVisible();
+});
+
 test("télécharge les trois exports CSV", async ({ page }) => {
   await page.goto("/finances");
 
